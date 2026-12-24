@@ -1,0 +1,82 @@
+import Link from "next/link";
+import { requireTenantRole } from "@/lib/tenant-context";
+import { getMenuCategories, getMenuItems } from "@/db/queries/menu";
+import { PageHeader } from "@/components/ui/page-header";
+import { DataTable } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { formatCurrency } from "@/lib/format";
+import { AddCategoryForm } from "@/app/[tenantSlug]/owner/menu/add-category-form";
+import { DeleteItemButton } from "@/app/[tenantSlug]/owner/menu/delete-item-button";
+
+export default async function OwnerMenuPage({
+  params,
+}: {
+  params: Promise<{ tenantSlug: string }>;
+}) {
+  const { tenantSlug } = await params;
+  const { tenant } = await requireTenantRole(tenantSlug, ["owner"]);
+
+  const [categories, items] = await Promise.all([getMenuCategories(tenant.id), getMenuItems(tenant.id)]);
+  const categoryName = new Map(categories.map((c) => [c.id, c.name]));
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Menu"
+        actions={
+          <Link href={`/${tenantSlug}/owner/menu/new`} className={buttonVariants("primary", "sm")}>
+            Add dish
+          </Link>
+        }
+      />
+
+      <AddCategoryForm tenantSlug={tenantSlug} />
+
+      {items.length === 0 ? (
+        <EmptyState title="No dishes yet" description="Add your first dish to get started." />
+      ) : (
+        <DataTable
+          rowKey={(item) => item.id}
+          rows={items}
+          columns={[
+            {
+              header: "",
+              cell: (item) =>
+                item.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- local upload, not eligible for next/image remotePatterns
+                  <img src={item.imageUrl} alt="" className="h-10 w-10 rounded-[var(--radius-md)] object-cover" />
+                ) : (
+                  <div className="h-10 w-10 rounded-[var(--radius-md)] bg-slate-100" />
+                ),
+            },
+            { header: "Name", cell: (item) => item.name },
+            { header: "Category", cell: (item) => (item.categoryId ? (categoryName.get(item.categoryId) ?? "—") : "—") },
+            { header: "Price", cell: (item) => formatCurrency(item.price, tenant.currency) },
+            {
+              header: "Status",
+              cell: (item) => (
+                <Badge className={item.isAvailable ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}>
+                  {item.isAvailable ? "Available" : "Unavailable"}
+                </Badge>
+              ),
+            },
+            {
+              header: "",
+              className: "text-right",
+              cell: (item) => (
+                <div className="flex justify-end gap-2">
+                  <Link href={`/${tenantSlug}/owner/menu/${item.id}/edit`} className={buttonVariants("outline", "sm")}>
+                    Edit
+                  </Link>
+                  <DeleteItemButton tenantSlug={tenantSlug} itemId={item.id} />
+                </div>
+              ),
+            },
+          ]}
+        />
+      )}
+    </div>
+  );
+}

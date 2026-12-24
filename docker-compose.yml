@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: res-m-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: resm
+      POSTGRES_PASSWORD: resm_dev_password
+      POSTGRES_DB: resm
+    ports:
+      - "5433:5432"
+    volumes:
+      - resm_postgres_data:/var/lib/postgresql/data
+
+volumes:
+  resm_postgres_data:
