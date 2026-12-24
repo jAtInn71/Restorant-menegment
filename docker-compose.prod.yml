@@ -1,0 +1,106 @@
+# The live server. How to use it is in README.md, "Live server".
+#   docker compose -f docker-compose.prod.yml --env-file deploy/live.env up -d --build
+name: resm-live
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: resm
+      POSTGRES_DB: resm
+      POSTGRES_PASSWORD_FILE: /run/secrets/DB_PASSWORD
+    secrets: [DB_PASSWORD]
+    # No port to the outside: only the services below can reach it.
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U resm -d resm"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    <<: *logging
+
+  # Brings the database up to date, then ends. The app waits for it.
+  migrate:
+    build: { context: ., target: tools }
+    secrets: [DB_PASSWORD]
+    depends_on:
+      db: { condition: service_healthy }
+    <<: *logging
+
+  app:
+    build: { context: ., target: app }
+    restart: unless-stopped
+    environment:
+      APP_URL: https://${DOMAIN:?Fill in deploy/live.env}
+      AUTH_URL: https://${DOMAIN}
+      AUTH_TRUST_HOST: "true"
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+    secrets: [DB_PASSWORD, AUTH_SECRET, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, EMAIL_API_KEY, S3_SECRET_KEY]
+    volumes: [files:/data]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    <<: *logging
+
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-${DOMAIN}}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [app]
+    <<: *logging
+
+  backup:
+    build: { context: deploy, dockerfile: Dockerfile.backup }
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Kolkata
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_REMOTE_ENDPOINT: ${BACKUP_REMOTE_ENDPOINT:-}
+      BACKUP_REMOTE_REGION: ${BACKUP_REMOTE_REGION:-}
+      BACKUP_REMOTE_BUCKET: ${BACKUP_REMOTE_BUCKET:-}
+      BACKUP_REMOTE_KEY: ${BACKUP_REMOTE_KEY:-}
+    secrets: [DB_PASSWORD, BACKUP_REMOTE_SECRET]
+    volumes:
+      - files:/data
+      - backups:/backups
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    <<: *logging
+
+secrets:
+  DB_PASSWORD: { file: "${SECRETS_DIR:-./deploy/secrets}/DB_PASSWORD" }
+  AUTH_SECRET: { file: "${SECRETS_DIR:-./deploy/secrets}/AUTH_SECRET" }
+  RAZORPAY_KEY_SECRET: { file: "${SECRETS_DIR:-./deploy/secrets}/RAZORPAY_KEY_SECRET" }
+  RAZORPAY_WEBHOOK_SECRET: { file: "${SECRETS_DIR:-./deploy/secrets}/RAZORPAY_WEBHOOK_SECRET" }
+  EMAIL_API_KEY: { file: "${SECRETS_DIR:-./deploy/secrets}/EMAIL_API_KEY" }
+  S3_SECRET_KEY: { file: "${SECRETS_DIR:-./deploy/secrets}/S3_SECRET_KEY" }
+  BACKUP_REMOTE_SECRET: { file: "${SECRETS_DIR:-./deploy/secrets}/BACKUP_REMOTE_SECRET" }
+
+volumes:
+  db:
+  files:
+  backups:
+  caddy:

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import { requireTenantRole } from "@/lib/tenant-context";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { StaffShell } from "@/components/layout/staff-shell";
 
 export default async function ManagerLayout({
   children,
@@ -10,19 +9,5 @@ export default async function ManagerLayout({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireTenantRole(tenantSlug, ["manager", "owner"]);
-
-  return (
-    <DashboardShell
-      title={tenant.name}
-      navItems={[
-        { href: `/${tenantSlug}/manager`, label: "Dashboard", exact: true },
-        { href: `/${tenantSlug}/manager/orders`, label: "Orders" },
-        { href: `/${tenantSlug}/manager/tables`, label: "Tables" },
-        { href: `/${tenantSlug}/manager/sales`, label: "Sales" },
-      ]}
-    >
-      {children}
-    </DashboardShell>
-  );
+  return <StaffShell tenantSlug={tenantSlug}>{children}</StaffShell>;
 }

@@ -2,9 +2,24 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireTenantRole } from "@/lib/tenant-context";
-import { menuItemSchema, flattenZodErrors } from "@/lib/validation";
-import { createMenuItem, updateMenuItem, deleteMenuItem, createMenuCategory, getMenuItemById } from "@/db/queries/menu";
+import { requireChange, type Tenant } from "@/lib/tenant-context";
+import {
+  flattenZodErrors,
+  menuItemSchema,
+  modifierGroupSchema,
+  percentToRate,
+  variantsSchema,
+} from "@/lib/validation";
+import {
+  createMenuCategory,
+  deleteMenuItem,
+  deleteModifierGroup,
+  getMenuItemById,
+  saveMenuItem,
+  saveModifierGroup,
+} from "@/db/queries/menu";
+import { runAction } from "@/lib/run-action";
+import { isUuid } from "@/lib/utils";
 import { saveMenuImage, deleteMenuImage } from "@/lib/storage";
 import type { FormActionState } from "@/lib/action-state";
 
@@ -14,6 +29,7 @@ function parseMenuItem(formData: FormData) {
     description: formData.get("description") || undefined,
     price: formData.get("price"),
     categoryId: formData.get("categoryId") || undefined,
+    taxPercent: formData.get("taxPercent") ?? "",
     isVeg: formData.get("isVeg") === "on",
     isAvailable: formData.get("isAvailable") === "on",
   });
@@ -28,14 +44,27 @@ async function resolveImageUrl(formData: FormData, tenantId: string): Promise<st
   return undefined;
 }
 
-export async function createItem(
-  tenantSlug: string,
-  _prev: FormActionState,
-  formData: FormData,
-): Promise<FormActionState> {
-  const { tenant } = await requireTenantRole(tenantSlug, ["owner"]);
+/** Sizes and add-on options arrive as JSON from the rows the form shows. */
+function parseRows(formData: FormData, field: string): unknown {
+  try {
+    return JSON.parse(formData.get(field)?.toString() || "[]");
+  } catch {
+    return null;
+  }
+}
+
+async function saveItem(tenantSlug: string, itemId: string | null, formData: FormData): Promise<FormActionState> {
+  let tenant!: Tenant;
+  const access = await runAction(async () => {
+    ({ tenant } = await requireChange(tenantSlug, "menu"));
+  });
+  if (access.error) return access;
   const parsed = parseMenuItem(formData);
   if (!parsed.success) return { fieldErrors: flattenZodErrors(parsed.error) };
+  const sizes = variantsSchema.safeParse(parseRows(formData, "variants"));
+  if (!sizes.success) return { fieldErrors: { variants: sizes.error.issues[0].message } };
+  const groupIds = formData.getAll("groupIds").map(String).filter(isUuid);
+  const existing = itemId ? await getMenuItemById(tenant.id, itemId) : null;
 
   let imageUrl: string | null | undefined;
   try {
@@ -44,53 +73,63 @@ export async function createItem(
     return { fieldErrors: { image: err instanceof Error ? err.message : "Could not save image" } };
   }
 
-  await createMenuItem(tenant.id, {
-    ...parsed.data,
-    price: parsed.data.price.toString(),
-    imageUrl: imageUrl ?? undefined,
-  });
+  const { taxPercent, price, ...rest } = parsed.data;
+  const result = await runAction(() =>
+    saveMenuItem(
+      tenant.id,
+      itemId,
+      { ...rest, price: price.toString(), imageUrl, taxRate: taxPercent ? percentToRate(taxPercent) : null },
+      sizes.data,
+      groupIds,
+    ),
+  );
+  if (result.error) return result;
+  if (imageUrl !== undefined && existing?.imageUrl) await deleteMenuImage(existing.imageUrl);
 
-  revalidatePath(`/${tenantSlug}/owner/menu`);
+  revalidatePath(`/${tenantSlug}`, "layout");
   redirect(`/${tenantSlug}/owner/menu`);
 }
 
-export async function updateItem(
+export async function createItem(tenantSlug: string, _prev: FormActionState, formData: FormData) {
+  return saveItem(tenantSlug, null, formData);
+}
+
+export async function updateItem(tenantSlug: string, itemId: string, _prev: FormActionState, formData: FormData) {
+  return saveItem(tenantSlug, itemId, formData);
+}
+
+export async function saveGroup(
   tenantSlug: string,
-  itemId: string,
+  groupId: string | null,
   _prev: FormActionState,
   formData: FormData,
 ): Promise<FormActionState> {
-  const { tenant } = await requireTenantRole(tenantSlug, ["owner"]);
-  const parsed = parseMenuItem(formData);
-  if (!parsed.success) return { fieldErrors: flattenZodErrors(parsed.error) };
-
-  const existing = await getMenuItemById(tenant.id, itemId);
-
-  let imageUrl: string | null | undefined;
-  try {
-    imageUrl = await resolveImageUrl(formData, tenant.id);
-  } catch (err) {
-    return { fieldErrors: { image: err instanceof Error ? err.message : "Could not save image" } };
-  }
-
-  await updateMenuItem(tenant.id, itemId, {
-    ...parsed.data,
-    price: parsed.data.price.toString(),
-    imageUrl,
+  const parsed = modifierGroupSchema.safeParse({
+    ...Object.fromEntries(formData),
+    options: parseRows(formData, "options"),
   });
-
-  if (imageUrl !== undefined && existing?.imageUrl) {
-    await deleteMenuImage(existing.imageUrl);
-  }
-
-  revalidatePath(`/${tenantSlug}/owner/menu`);
-  redirect(`/${tenantSlug}/owner/menu`);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  return runAction(async () => {
+    const { tenant } = await requireChange(tenantSlug, "menu");
+    await saveModifierGroup(tenant.id, groupId, parsed.data);
+    revalidatePath(`/${tenantSlug}`, "layout");
+  });
 }
 
-export async function deleteItem(tenantSlug: string, itemId: string, _formData: FormData) {
-  const { tenant } = await requireTenantRole(tenantSlug, ["owner"]);
-  await deleteMenuItem(tenant.id, itemId);
-  revalidatePath(`/${tenantSlug}/owner/menu`);
+export async function deleteGroup(tenantSlug: string, groupId: string): Promise<FormActionState> {
+  return runAction(async () => {
+    const { tenant } = await requireChange(tenantSlug, "menu");
+    await deleteModifierGroup(tenant.id, groupId);
+    revalidatePath(`/${tenantSlug}`, "layout");
+  });
+}
+
+export async function deleteItem(tenantSlug: string, itemId: string): Promise<FormActionState> {
+  return runAction(async () => {
+    const { tenant } = await requireChange(tenantSlug, "menu");
+    await deleteMenuItem(tenant.id, itemId);
+    revalidatePath(`/${tenantSlug}`, "layout");
+  });
 }
 
 export async function addCategory(
@@ -98,10 +137,12 @@ export async function addCategory(
   _prev: FormActionState,
   formData: FormData,
 ): Promise<FormActionState> {
-  const { tenant } = await requireTenantRole(tenantSlug, ["owner"]);
   const name = formData.get("categoryName")?.toString().trim();
   if (!name) return { error: "Category name is required" };
 
-  await createMenuCategory(tenant.id, name);
-  revalidatePath(`/${tenantSlug}/owner/menu`);
+  return runAction(async () => {
+    const { tenant } = await requireChange(tenantSlug, "menu");
+    await createMenuCategory(tenant.id, name);
+    revalidatePath(`/${tenantSlug}/owner/menu`);
+  });
 }

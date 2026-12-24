@@ -7,7 +7,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { OrderStatusPoller } from "@/app/[tenantSlug]/(customer)/orders/[orderId]/order-status-poller";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { fromPaise, toPaise } from "@/lib/money";
+import { shortId } from "@/lib/order-label";
 
 const STEPS = ["pending", "preparing", "ready", "completed"] as const;
 
@@ -22,17 +24,18 @@ export default async function OrderTrackingPage({
 
   const result = await getOrderById(tenant.id, orderId);
   if (!result) notFound();
-  const { order, items } = result;
+  const { order, bill } = result;
+  const items = result.items.filter((i) => i.status !== "voided");
 
   const isTerminal = order.status === "completed" || order.status === "cancelled";
   const currentStepIndex = STEPS.indexOf(order.status as (typeof STEPS)[number]);
 
   return (
     <div className="mx-auto flex max-w-lg flex-col gap-6">
-      {!isTerminal && <OrderStatusPoller />}
+      {!isTerminal && <AutoRefresh />}
       <Card>
         <CardHeader className="flex-row items-center justify-between">
-          <CardTitle>Order #{order.id.slice(0, 8).toUpperCase()}</CardTitle>
+          <CardTitle>Order {shortId(order.id)}</CardTitle>
           <StatusBadge status={order.status} />
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -63,8 +66,12 @@ export default async function OrderTrackingPage({
               <div key={item.id} className="flex justify-between py-2">
                 <span>
                   {item.quantity} × {item.nameSnapshot}
+                  {item.modifiers.length > 0 && (
+                    <span className="block text-xs text-slate-500">{item.modifiers.map((m) => m.name).join(", ")}</span>
+                  )}
+                  {item.note && <span className="block text-xs text-amber-700">{item.note}</span>}
                 </span>
-                <span>{formatCurrency(Number(item.priceSnapshot) * item.quantity, tenant.currency)}</span>
+                <span>{formatCurrency(fromPaise(toPaise(item.priceSnapshot) * item.quantity), tenant.currency)}</span>
               </div>
             ))}
           </div>
@@ -74,16 +81,16 @@ export default async function OrderTrackingPage({
             <span>{formatCurrency(order.total, tenant.currency)}</span>
           </div>
 
-          <p className="text-xs text-slate-400">Placed {formatDateTime(order.createdAt)}</p>
+          <p className="text-xs text-slate-400">Placed {formatDateTime(order.createdAt, tenant.timezone)}</p>
 
-          {order.paymentStatus === "pending" && (
+          {(order.paymentStatus === "pending" || order.paymentStatus === "partial") && order.status !== "cancelled" && (
             <p className="rounded-[var(--radius-md)] bg-amber-50 p-3 text-sm text-amber-800">
               Payment pending — please pay at the counter.
             </p>
           )}
 
           <Link href={`/${tenantSlug}/orders/${order.id}/bill`} className={buttonVariants("outline", "md")}>
-            View bill
+            {bill ? "View bill" : "View summary"}
           </Link>
         </CardContent>
       </Card>

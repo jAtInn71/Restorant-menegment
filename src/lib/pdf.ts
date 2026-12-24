@@ -1,99 +1,78 @@
 import { jsPDF } from "jspdf";
-import { formatCurrency, formatDateTime } from "@/lib/format";
+import type { BillDocument } from "@/lib/bill-document";
 
-export type BillData = {
-  tenantName: string;
-  tenantAddress?: string | null;
-  tenantPhone?: string | null;
-  orderId: string;
-  createdAt: string | Date;
-  customerName: string;
-  tableNumber?: string | null;
-  orderType: string;
-  items: { name: string; quantity: number; price: number }[];
-  subtotal: number;
-  tax: number;
-  total: number;
-  currency?: string;
-};
+// jsPDF's built-in fonts have no rupee glyph and print a wrong character instead.
+const printable = (text: string) => text.replaceAll("₹", "Rs. ").replaceAll("·", "-");
+
+const LEFT = 40;
+const RIGHT = 380;
+const BOTTOM = 555;
 
 /** Generates a real PDF bill and returns it as a Blob for client-side download. */
-export function generateBillPdf(bill: BillData): Blob {
+export function generateBillPdf(bill: BillDocument): Blob {
   const doc = new jsPDF({ unit: "pt", format: "a5" });
-  const currency = bill.currency ?? "INR";
   let y = 40;
 
-  doc.setFontSize(16).setFont("helvetica", "bold");
-  doc.text(bill.tenantName, 40, y);
-  y += 20;
-
-  doc.setFontSize(10).setFont("helvetica", "normal");
-  if (bill.tenantAddress) {
-    doc.text(bill.tenantAddress, 40, y);
-    y += 14;
+  /** Writes left text (wrapped) and an optional right-aligned value, starting a new page when full. */
+  function row(left: string, right?: string, middle?: string) {
+    const wrapped: string[] = doc.splitTextToSize(printable(left), right ? 220 : RIGHT - LEFT);
+    if (y + wrapped.length * 13 > BOTTOM) {
+      doc.addPage();
+      y = 40;
+    }
+    doc.text(wrapped, LEFT, y);
+    if (middle) doc.text(middle, 290, y, { align: "right" });
+    if (right) doc.text(printable(right), RIGHT, y, { align: "right" });
+    y += wrapped.length * 13 + 2;
   }
-  if (bill.tenantPhone) {
-    doc.text(`Phone: ${bill.tenantPhone}`, 40, y);
-    y += 14;
-  }
-
-  y += 10;
-  doc.line(40, y, 300, y);
-  y += 20;
-
-  doc.text(`Order #${bill.orderId.slice(0, 8).toUpperCase()}`, 40, y);
-  doc.text(formatDateTime(bill.createdAt), 200, y);
-  y += 16;
-  doc.text(`Customer: ${bill.customerName}`, 40, y);
-  y += 16;
-  doc.text(`${bill.orderType === "dine_in" ? "Dine-in" : "Takeaway"}${bill.tableNumber ? ` • Table ${bill.tableNumber}` : ""}`, 40, y);
-  y += 20;
-
-  doc.line(40, y, 300, y);
-  y += 18;
-
-  doc.setFont("helvetica", "bold");
-  doc.text("Item", 40, y);
-  doc.text("Qty", 200, y);
-  doc.text("Amount", 240, y);
-  doc.setFont("helvetica", "normal");
-  y += 14;
-
-  for (const item of bill.items) {
-    doc.text(item.name, 40, y, { maxWidth: 150 });
-    doc.text(String(item.quantity), 200, y);
-    doc.text(formatCurrency(item.price * item.quantity, currency), 240, y);
-    y += 16;
+  function rule() {
+    doc.line(LEFT, y - 6, RIGHT, y - 6);
+    y += 8;
   }
 
+  doc.setFont("helvetica", "bold").setFontSize(16);
+  row(bill.name);
+  y += 4;
+  doc.setFont("helvetica", "normal").setFontSize(10);
+  bill.header.forEach((line) => row(line));
   y += 6;
-  doc.line(40, y, 300, y);
-  y += 18;
-
-  doc.text("Subtotal", 40, y);
-  doc.text(formatCurrency(bill.subtotal, currency), 240, y);
-  y += 16;
-  doc.text("Tax", 40, y);
-  doc.text(formatCurrency(bill.tax, currency), 240, y);
-  y += 16;
+  doc.setFont("helvetica", "bold");
+  row(bill.title);
+  if (bill.notice) row(bill.notice);
+  doc.setFont("helvetica", "normal");
+  bill.meta.forEach((line) => row(line));
+  y += 4;
+  rule();
 
   doc.setFont("helvetica", "bold");
-  doc.text("Total", 40, y);
-  doc.text(formatCurrency(bill.total, currency), 240, y);
-  y += 26;
+  row("Item", "Amount", "Qty");
+  doc.setFont("helvetica", "normal");
+  for (const line of bill.lines) {
+    row(line.name, line.amount, String(line.quantity));
+    doc.setFontSize(8);
+    line.details.forEach((detail) => row(detail));
+    doc.setFontSize(10);
+  }
+  y += 4;
+  rule();
 
+  bill.rows.forEach((r) => row(r.label, r.value));
+  doc.setFont("helvetica", "bold");
+  row("Total", bill.total);
+  doc.setFont("helvetica", "normal");
+  bill.payments.forEach((r) => row(r.label, r.value));
+  y += 12;
   doc.setFont("helvetica", "italic").setFontSize(9);
-  doc.text("Thank you for your order!", 40, y);
+  row(bill.footer);
 
   return doc.output("blob");
 }
 
-export function downloadBillPdf(bill: BillData, filename = `bill-${bill.orderId.slice(0, 8)}.pdf`) {
-  const blob = generateBillPdf(bill);
-  const url = URL.createObjectURL(blob);
+export function downloadBillPdf(bill: BillDocument) {
+  const url = URL.createObjectURL(generateBillPdf(bill));
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename;
+  link.download = bill.fileName;
   link.click();
   URL.revokeObjectURL(url);
 }

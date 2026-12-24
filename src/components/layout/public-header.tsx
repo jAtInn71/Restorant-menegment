@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LogoutButton } from "@/components/layout/logout-button";
 import { CartCountBadge } from "@/components/cart/cart-count-badge";
 
 export function PublicHeader({
@@ -26,6 +27,7 @@ export function PublicHeader({
             Cart
             <CartCountBadge />
           </Link>
+          {isLoggedIn && <LogoutButton />}
         </nav>
       </div>
     </header>

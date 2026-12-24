@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { submitWithoutReset } from "@/lib/submit-without-reset";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -16,10 +17,10 @@ export function TableForm({
   action: (prevState: FormActionState, formData: FormData) => Promise<FormActionState>;
   table?: typeof tables.$inferSelect;
 }) {
-  const [state, formAction] = useActionState(action, initialState);
+  const [state, formAction, pending] = useActionState(action, initialState);
 
   return (
-    <form action={formAction} className="flex max-w-sm flex-col gap-4">
+    <form onSubmit={submitWithoutReset(formAction)} className="flex max-w-sm flex-col gap-4">
       <FormField label="Name" htmlFor="name" error={state?.fieldErrors?.name}>
         <Input id="name" name="name" defaultValue={table?.name} placeholder="T1" required />
       </FormField>
@@ -35,7 +36,7 @@ export function TableForm({
         />
       </FormField>
       {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
-      <SubmitButton>{table ? "Save changes" : "Add table"}</SubmitButton>
+      <SubmitButton pending={pending}>{table ? "Save changes" : "Add table"}</SubmitButton>
     </form>
   );
 }

@@ -1,6 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
-import { notFound } from "next/navigation";
-import { getTenantBySlug } from "@/lib/tenant-context";
+import { notFound, redirect } from "next/navigation";
+import { isOnTeam } from "@/db/queries/memberships";
+import { auth } from "@/lib/auth";
+import { findTenant, getTenantBySlug } from "@/lib/tenant-context";
 import { getContrastColor } from "@/lib/utils";
 
 export default async function TenantLayout({
@@ -12,7 +14,12 @@ export default async function TenantLayout({
 }) {
   const { tenantSlug } = await params;
   const tenant = await getTenantBySlug(tenantSlug);
-  if (!tenant) notFound();
+  if (!tenant) {
+    // The team of a restaurant that is switched off gets to read why.
+    const [closed, session] = [await findTenant(tenantSlug), await auth()];
+    if (closed && session?.user && (await isOnTeam(closed.id, session.user.id))) redirect("/restaurants");
+    notFound();
+  }
 
   const accent = tenant.brandColor || "#4f46e5";
   const style = {

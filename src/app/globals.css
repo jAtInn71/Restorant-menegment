@@ -39,3 +39,13 @@ body {
 .elevated-shadow {
   box-shadow: var(--shadow-elevated);
 }
+
+/* Receipts and kitchen tickets print on an 80 mm roll. */
+@media print {
+  @page {
+    margin: 4mm;
+  }
+  body {
+    background: white;
+  }
+}

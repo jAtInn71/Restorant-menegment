@@ -1,36 +1,122 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Restaurant management
+
+Next.js and Postgres app for restaurants: online menu, table and takeaway orders, kitchen screen, GST bills, payments, cash shifts and day reports, plus materials: stock, suppliers, purchases, recipes with dish cost, waste and stock counts, for several restaurants with several outlets each. Restaurants sign up by themselves, get a trial and pay for a plan; the platform team works under `/admin`. The roadmap is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Getting Started
 
-First, run the development server:
+You need Node.js and Docker.
 
 ```bash
+npm install
+cp .env.example .env.local   # then set AUTH_SECRET
+npm run db:up                # start Postgres in Docker (localhost:5435)
+npm run db:migrate           # create the tables
+npm run db:seed              # sample restaurant and logins
+npm run db:demo-seed         # optional: more dishes, tables, orders, materials and recipes
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+After pulling new code, run `npm run db:migrate` again.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm test             # needs Postgres running; uses its own resm_test database
+npm run typecheck
+npm run lint
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Without keys nothing leaves your computer: payments run in test mode and mails appear at [/dev/mail](http://localhost:3000/dev/mail).
 
-## Learn More
+`npm run db:down` stops Postgres; the data stays in the `resm_postgres_data` Docker volume.
 
-To learn more about Next.js, take a look at the following resources:
+Open [http://localhost:3000](http://localhost:3000). `npm run db:seed` prints the sample logins.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Who sees what
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Role | Screens |
+| --- | --- |
+| Owner | Everything, including outlets, team, activity and settings |
+| Manager | Tables, kitchen, cash, reports, menu, recipes and all materials screens; may remove items, void bills, refund, approve stock counts, and approve purchase orders up to the limit in settings |
+| Cashier | Tables, bills, payments and their shift; discounts up to the limit in settings |
+| Waiter | Tables, orders and the kitchen screen |
+| Kitchen | Kitchen screen and writing down waste |
+| Store keeper | Stock, suppliers, purchases, waste and stock counts |
+| Accountant | Day reports, stock and purchases of every outlet, read only |
 
-## Deploy on Vercel
+## Platform admin
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Sign up like everyone else, then make yourself the first admin:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run platform:admin -- name@example.com
+```
+
+Open `/admin`. You are asked to switch on two-step login first. Keep the recovery codes. Other staff get a role under **People**.
+
+| Role | Can do |
+| --- | --- |
+| Super admin | Everything, including approval, suspending, settings, announcements, history and platform staff |
+| Support | Restaurants, questions, people, support view (look, not change) |
+| Finance | Plans, invoices, payments, refunds |
+| Sales | Demo requests, longer trials, checking papers |
+
+## How a subscription works
+
+Trial, then a paid plan by month or year. An unpaid account is first **overdue** (everything works), then **read-only** (open orders can be finished, nothing new). Paying opens it again at once. Prices and limits are under **Plans**; trial days, extra days, company details and GST are under **Settings**.
+
+## How stock works
+
+1. Add materials under **Stock** and enter what is on the shelf today.
+2. Give each dish a recipe under **Recipes & profit**. A dish without a recipe can be sold, but takes no stock.
+3. Add what you buy under **Purchases**, with an order or directly.
+4. Stock goes down when the kitchen starts a dish. Write down waste as it happens.
+5. Do a **Stock count** regularly. **Stock report** then shows what is missing.
+
+Stock is never typed over: every change is a line in `stock_movements`, which the database refuses to change or delete.
+
+## Access rules
+
+The rules are in `src/lib/permissions.ts`. Managers, cashiers, waiters, kitchen staff and store keepers only reach the outlets they are assigned to.
+
+## Live server
+
+You need a server with Docker, a domain that points to it, and ports 80 and 443 open.
+
+```bash
+sh deploy/setup.sh     # once: makes deploy/live.env and the files in deploy/secrets
+```
+
+Fill in `deploy/live.env` and paste the keys into the files in `deploy/secrets`. Neither is ever committed. Then:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file deploy/live.env up -d --build
+```
+
+The same command brings a new version live. It also updates the database and gets the HTTPS certificate.
+
+First admin, after signing up on the site:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file deploy/live.env run --rm migrate npm run platform:admin -- name@example.com
+```
+
+In Razorpay, set the webhook to `https://<your domain>/api/webhooks/razorpay`.
+
+**Backups** are made every night at 3:00 and tested by restoring each one. Set `BACKUP_REMOTE_…` as well, or they are lost together with the server. Make one now, list them, go back to one:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file deploy/live.env exec backup with-secrets backup now
+```
+
+```bash
+sh deploy/restore.sh
+```
+
+```bash
+sh deploy/restore.sh 2026-12-24_030000
+```
+
+Keep a copy of `deploy/live.env` and `deploy/secrets` in a safe place outside the server. They are not in the backup.
+
+**Watching it:** let an uptime service open `https://<your domain>/api/health` every few minutes. **System health** in the admin area shows errors, mails, jobs and backups.
+
+**Test environment:** use a second folder or server with its own `live.env`, its own secrets, other domain and Razorpay test keys. On the same server also set other ports, and add `-p resm-test` to every `docker compose` command (`PROJECT=resm-test` before `deploy/restore.sh`).

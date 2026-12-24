@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "res-m",
-  description: "Multi-tenant restaurant billing and ordering",
+  title: "Restaurant management",
+  description: "Orders, kitchen, billing and materials for restaurants",
 };
 
 export default function RootLayout({

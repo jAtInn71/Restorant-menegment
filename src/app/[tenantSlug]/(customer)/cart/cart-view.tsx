@@ -7,20 +7,18 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { formatCurrency } from "@/lib/format";
+import { lineKey } from "@/lib/cart";
+import { CartTotals, type PricingRules } from "@/components/cart/cart-totals";
 import { cn } from "@/lib/utils";
 
 export function CartView({
   tenantSlug,
-  taxRate,
-  currency,
+  tenant,
 }: {
   tenantSlug: string;
-  taxRate: number;
-  currency: string;
+  tenant: PricingRules;
 }) {
-  const { items, updateQuantity, removeItem, subtotal, clearCart } = useCart();
-  const tax = Math.round(subtotal * taxRate * 100) / 100;
-  const total = subtotal + tax;
+  const { items, updateQuantity, clearCart } = useCart();
 
   if (items.length === 0) {
     return (
@@ -48,14 +46,16 @@ export function CartView({
       />
       <div className="flex flex-col divide-y divide-slate-100 rounded-[var(--radius-lg)] border border-slate-200 bg-white">
         {items.map((item) => (
-          <div key={item.menuItemId} className="flex items-center justify-between gap-4 p-4">
+          <div key={lineKey(item)} className="flex items-center justify-between gap-4 p-4">
             <div>
               <p className="font-medium text-slate-900">{item.name}</p>
-              <p className="text-sm text-slate-500">{formatCurrency(item.price, currency)}</p>
+              <p className="text-sm text-slate-500">{formatCurrency(item.price, tenant.currency)}</p>
+              {item.details && <p className="text-sm text-slate-500">{item.details}</p>}
+              {item.note && <p className="text-sm text-amber-700">{item.note}</p>}
             </div>
             <div className="flex items-center gap-4">
-              <QuantityStepper quantity={item.quantity} onChange={(next) => updateQuantity(item.menuItemId, next)} />
-              <Button variant="ghost" size="sm" onClick={() => removeItem(item.menuItemId)}>
+              <QuantityStepper quantity={item.quantity} onChange={(next) => updateQuantity(lineKey(item), next)} />
+              <Button variant="ghost" size="sm" onClick={() => updateQuantity(lineKey(item), 0)}>
                 Remove
               </Button>
             </div>
@@ -63,18 +63,7 @@ export function CartView({
         ))}
       </div>
       <div className="ml-auto w-full max-w-xs space-y-1 text-sm">
-        <div className="flex justify-between text-slate-600">
-          <span>Subtotal</span>
-          <span>{formatCurrency(subtotal, currency)}</span>
-        </div>
-        <div className="flex justify-between text-slate-600">
-          <span>Tax</span>
-          <span>{formatCurrency(tax, currency)}</span>
-        </div>
-        <div className="flex justify-between text-base font-semibold text-slate-900">
-          <span>Total</span>
-          <span>{formatCurrency(total, currency)}</span>
-        </div>
+        <CartTotals items={items} tenant={tenant} />
         <Link href={`/${tenantSlug}/checkout`} className={cn(buttonVariants("primary", "lg"), "mt-4 w-full")}>
           Proceed to checkout
         </Link>

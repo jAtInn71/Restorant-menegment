@@ -1,9 +1,10 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { downloadBillPdf, type BillData } from "@/lib/pdf";
+import type { BillDocument } from "@/lib/bill-document";
+import { downloadBillPdf } from "@/lib/pdf";
 
-export function DownloadBillButton({ bill }: { bill: BillData }) {
+export function DownloadBillButton({ bill }: { bill: BillDocument }) {
   return (
     <Button type="button" onClick={() => downloadBillPdf(bill)}>
       Download PDF

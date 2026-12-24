@@ -32,6 +32,9 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+/deploy/live.env
+/deploy/test.env
 
 # vercel
 .vercel
@@ -42,3 +45,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# uploaded files when no cloud storage is set
+/storage
+
+# live server secrets
+/deploy/secrets*

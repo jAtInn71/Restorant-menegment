@@ -1,18 +1,22 @@
-import { desc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { tenants } from "@/db/schema";
+import { memberships, outlets, tenants } from "@/db/schema";
+import { logAudit } from "@/db/queries/audit";
+import { logPlatform } from "@/db/queries/platform";
+import { startTrial } from "@/db/queries/subscriptions";
 
-export type NewTenant = {
-  slug: string;
-  name: string;
-  address?: string;
-  phone?: string;
-  brandColor?: string;
-};
+export type NewTenant = { slug: string; name: string; phone: string; state: string; planId: string };
 
-export async function createTenant(data: NewTenant) {
-  const [created] = await db.insert(tenants).values(data).returning();
-  return created;
+/** A restaurant always starts with one outlet, its owner and a free trial. */
+export async function createTenant({ slug, name, phone, state, planId }: NewTenant, owner: { id: string; email: string }) {
+  return db.transaction(async (tx) => {
+    const [created] = await tx.insert(tenants).values({ slug, name, phone }).returning();
+    await tx.insert(outlets).values({ tenantId: created.id, name: "Main outlet", phone, billPrefix: "A" });
+    await tx.insert(memberships).values({ tenantId: created.id, userId: owner.id, role: "owner" });
+    await startTrial(tx, created.id, planId, { name, email: owner.email, state });
+    await logPlatform(tx, { userId: owner.id, tenantId: created.id, action: "restaurant.signup", summary: `${name} signed up` });
+    return created;
+  });
 }
 
 export async function getTenantById(tenantId: string) {
@@ -20,15 +24,29 @@ export async function getTenantById(tenantId: string) {
   return tenant ?? null;
 }
 
-export async function listAllTenants() {
-  return db.select().from(tenants).orderBy(desc(tenants.createdAt));
-}
+export type TenantSettings = {
+  name: string;
+  address: string | null;
+  phone: string | null;
+  brandColor: string;
+  taxRate: string;
+  timezone: string;
+  legalName: string | null;
+  billFooter: string | null;
+  cashierDiscountLimit: number;
+  managerPurchaseLimit: string;
+  pricesIncludeTax: boolean;
+  roundOff: boolean;
+};
 
-export async function setTenantActive(tenantId: string, isActive: boolean) {
-  const [updated] = await db
-    .update(tenants)
-    .set({ isActive, updatedAt: new Date() })
-    .where(eq(tenants.id, tenantId))
-    .returning();
-  return updated ?? null;
+export async function updateTenantSettings(tenantId: string, data: TenantSettings, userId: string) {
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(tenants)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(tenants.id, tenantId))
+      .returning();
+    await logAudit(tx, { tenantId, userId }, "settings.update", "Changed the restaurant settings");
+    return updated;
+  });
 }

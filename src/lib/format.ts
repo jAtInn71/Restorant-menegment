@@ -1,13 +1,18 @@
+import { addDays } from "@/lib/day";
 // Ported from the old src/utils/formatUtils.js — pure formatting helpers, framework-agnostic.
 
 export const formatCurrency = (amount: number | string, currency = "INR", locale = "en-IN") => {
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
-    minimumFractionDigits: 0,
     maximumFractionDigits: 2,
+    // ₹29.10 or ₹29, never ₹29.1.
+    trailingZeroDisplay: "stripIfInteger",
   }).format(Number(amount));
 };
+
+/** Used when no restaurant time zone applies, e.g. platform admin screens. */
+export const DEFAULT_TIME_ZONE = "Asia/Kolkata";
 
 export const formatDate = (dateInput: string | Date, options: Intl.DateTimeFormatOptions = {}) => {
   const date = new Date(dateInput);
@@ -15,6 +20,7 @@ export const formatDate = (dateInput: string | Date, options: Intl.DateTimeForma
     year: "numeric",
     month: "short",
     day: "numeric",
+    timeZone: DEFAULT_TIME_ZONE,
     ...options,
   }).format(date);
 };
@@ -27,7 +33,14 @@ export const formatTime = (dateInput: string | Date) => {
   }).format(date);
 };
 
-export const formatDateTime = (dateInput: string | Date) => {
+/** Chart label for a plain "YYYY-MM-DD" day, which has no time zone of its own. */
+export const formatDay = (day: string) =>
+  new Intl.DateTimeFormat("en-IN", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(day));
+
+/** Dates in the database are the first day that is not covered; people are told the last one that is. */
+export const formatLastDay = (firstDayAfter: string) => formatDate(`${addDays(firstDayAfter, -1)}T12:00:00Z`);
+
+export const formatDateTime = (dateInput: string | Date, timeZone = DEFAULT_TIME_ZONE) => {
   const date = new Date(dateInput);
   return new Intl.DateTimeFormat("en-IN", {
     year: "numeric",
@@ -35,6 +48,7 @@ export const formatDateTime = (dateInput: string | Date) => {
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone,
   }).format(date);
 };
 
@@ -62,7 +76,7 @@ export const getOrderStatusInfo = (status?: string | null) => {
     case "preparing":
       return { text: "Preparing", color: "bg-blue-100 text-blue-800" };
     case "ready":
-      return { text: "Ready for Pickup", color: "bg-emerald-100 text-emerald-800" };
+      return { text: "Ready", color: "bg-emerald-100 text-emerald-800" };
     case "completed":
       return { text: "Completed", color: "bg-slate-100 text-slate-700" };
     case "cancelled":

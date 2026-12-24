@@ -1,12 +1,13 @@
 import Link from "next/link";
-import { requireTenantRole } from "@/lib/tenant-context";
+import { requirePermission } from "@/lib/tenant-context";
 import { getTables } from "@/db/queries/tables";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { DeleteTableButton } from "@/app/[tenantSlug]/owner/tables/delete-table-button";
+import { deleteTableAction } from "@/app/[tenantSlug]/owner/tables/actions";
+import { ActionForm } from "@/components/ui/action-form";
 
 const STATUS_BADGE: Record<string, string> = {
   available: "bg-emerald-100 text-emerald-800",
@@ -21,14 +22,15 @@ export default async function OwnerTablesPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireTenantRole(tenantSlug, ["owner"]);
+  const { tenant, outlet } = await requirePermission(tenantSlug, "tables");
 
-  const tables = await getTables(tenant.id);
+  const tables = await getTables(tenant.id, outlet.id);
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Tables"
+        title="Table setup"
+        description={outlet.name}
         actions={
           <Link href={`/${tenantSlug}/owner/tables/new`} className={buttonVariants("primary", "sm")}>
             Add table
@@ -59,7 +61,13 @@ export default async function OwnerTablesPage({
                   <Link href={`/${tenantSlug}/owner/tables/${table.id}/edit`} className={buttonVariants("outline", "sm")}>
                     Edit
                   </Link>
-                  <DeleteTableButton tenantSlug={tenantSlug} tableId={table.id} />
+                  <ActionForm
+                    action={deleteTableAction.bind(null, tenantSlug, outlet.id, table.id)}
+                    submit="Delete"
+                    variant="destructive"
+                    size="sm"
+                    confirm={`Delete table ${table.name}?`}
+                  />
                 </div>
               ),
             },

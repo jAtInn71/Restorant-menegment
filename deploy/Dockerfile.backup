@@ -1,0 +1,6 @@
+FROM postgres:16-alpine
+RUN apk add --no-cache rclone tzdata
+COPY with-secrets.sh /usr/local/bin/with-secrets
+COPY backup.sh /usr/local/bin/backup
+ENTRYPOINT ["with-secrets"]
+CMD ["backup", "daily"]

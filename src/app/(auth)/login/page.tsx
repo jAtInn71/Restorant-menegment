@@ -19,7 +19,7 @@ export default async function LoginPage({
         <LoginForm callbackUrl={callbackUrl} />
         <p className="mt-4 text-center text-sm text-slate-500">
           No account?{" "}
-          <Link href="/signup" className="font-medium text-accent">
+          <Link href={callbackUrl ? `/signup?callbackUrl=${encodeURIComponent(callbackUrl)}` : "/signup"} className="font-medium text-accent">
             Sign up
           </Link>
         </p>

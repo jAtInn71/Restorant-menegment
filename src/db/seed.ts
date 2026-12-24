@@ -5,11 +5,13 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 
 async function main() {
+  // The passwords below are public, in the source code.
+  if (process.env.NODE_ENV === "production") throw new Error("Sample data is only for your own computer");
   // Dynamic imports: static imports are hoisted and evaluated before the
   // dotenv.config() call above, which would construct the pg Pool with an
   // empty DATABASE_URL — these must load after env vars are in place.
   const { db } = await import("./index");
-  const { users, tenants, memberships, menuCategories, menuItems } = await import("./schema");
+  const { users, tenants, memberships, menuCategories, menuItems, outlets, plans, subscriptions } = await import("./schema");
 
   const adminEmail = "admin@res-m.dev";
   const adminPassword = "admin1234";
@@ -21,8 +23,9 @@ async function main() {
     .values({
       email: adminEmail,
       passwordHash: await bcrypt.hash(adminPassword, 10),
-      displayName: "Platform Admin",
+      name: "Platform Admin",
       platformRole: "admin",
+      emailVerified: new Date(),
     })
     .onConflictDoNothing({ target: users.email });
 
@@ -31,7 +34,8 @@ async function main() {
     .values({
       email: ownerEmail,
       passwordHash: await bcrypt.hash(ownerPassword, 10),
-      displayName: "Sample Owner",
+      name: "Sample Owner",
+      emailVerified: new Date(),
     })
     .onConflictDoNothing({ target: users.email });
 
@@ -43,6 +47,7 @@ async function main() {
       address: "123 MG Road, Bengaluru",
       phone: "9876543210",
       brandColor: "#e11d48",
+      approval: "approved",
     })
     .onConflictDoNothing({ target: tenants.slug })
     .returning();
@@ -51,6 +56,18 @@ async function main() {
   const [tenantRow] = tenant
     ? [tenant]
     : await db.select().from(tenants).where(eq(tenants.slug, "sample-diner")).limit(1);
+
+  if (tenant) {
+    await db.insert(outlets).values({
+      tenantId: tenant.id,
+      name: "Main outlet",
+      address: tenant.address,
+      phone: tenant.phone,
+      billPrefix: "A",
+    });
+    const [plan] = await db.select().from(plans).where(eq(plans.code, "business"));
+    await db.insert(subscriptions).values({ tenantId: tenant.id, planId: plan.id, trialEndsOn: "2026-01-01", isFree: true });
+  }
 
   if (ownerRow && tenantRow) {
     await db

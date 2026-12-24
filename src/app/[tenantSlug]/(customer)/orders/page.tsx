@@ -33,7 +33,7 @@ export default async function CustomerOrdersPage({
                 <CardContent className="flex items-center justify-between p-4">
                   <div>
                     <p className="font-medium text-slate-900">Order #{order.id.slice(0, 8).toUpperCase()}</p>
-                    <p className="text-sm text-slate-500">{formatDateTime(order.createdAt)}</p>
+                    <p className="text-sm text-slate-500">{formatDateTime(order.createdAt, tenant.timezone)}</p>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="font-medium text-slate-900">{formatCurrency(order.total, tenant.currency)}</span>

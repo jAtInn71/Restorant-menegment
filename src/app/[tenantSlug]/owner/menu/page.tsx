@@ -1,14 +1,15 @@
 import Link from "next/link";
-import { requireTenantRole } from "@/lib/tenant-context";
+import { requirePermission } from "@/lib/tenant-context";
 import { getMenuCategories, getMenuItems } from "@/db/queries/menu";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { formatCurrency } from "@/lib/format";
 import { AddCategoryForm } from "@/app/[tenantSlug]/owner/menu/add-category-form";
-import { DeleteItemButton } from "@/app/[tenantSlug]/owner/menu/delete-item-button";
+import { deleteItem } from "@/app/[tenantSlug]/owner/menu/actions";
+import { priceLabel } from "@/lib/menu-price";
+import { ActionForm } from "@/components/ui/action-form";
 
 export default async function OwnerMenuPage({
   params,
@@ -16,7 +17,7 @@ export default async function OwnerMenuPage({
   params: Promise<{ tenantSlug: string }>;
 }) {
   const { tenantSlug } = await params;
-  const { tenant } = await requireTenantRole(tenantSlug, ["owner"]);
+  const { tenant } = await requirePermission(tenantSlug, "menu");
 
   const [categories, items] = await Promise.all([getMenuCategories(tenant.id), getMenuItems(tenant.id)]);
   const categoryName = new Map(categories.map((c) => [c.id, c.name]));
@@ -26,9 +27,14 @@ export default async function OwnerMenuPage({
       <PageHeader
         title="Menu"
         actions={
+          <>
+          <Link href={`/${tenantSlug}/owner/menu/addons`} className={buttonVariants("outline", "sm")}>
+            Add-ons
+          </Link>
           <Link href={`/${tenantSlug}/owner/menu/new`} className={buttonVariants("primary", "sm")}>
             Add dish
           </Link>
+          </>
         }
       />
 
@@ -53,7 +59,7 @@ export default async function OwnerMenuPage({
             },
             { header: "Name", cell: (item) => item.name },
             { header: "Category", cell: (item) => (item.categoryId ? (categoryName.get(item.categoryId) ?? "—") : "—") },
-            { header: "Price", cell: (item) => formatCurrency(item.price, tenant.currency) },
+            { header: "Price", cell: (item) => priceLabel(item, tenant.currency) },
             {
               header: "Status",
               cell: (item) => (
@@ -70,7 +76,13 @@ export default async function OwnerMenuPage({
                   <Link href={`/${tenantSlug}/owner/menu/${item.id}/edit`} className={buttonVariants("outline", "sm")}>
                     Edit
                   </Link>
-                  <DeleteItemButton tenantSlug={tenantSlug} itemId={item.id} />
+                  <ActionForm
+                    action={deleteItem.bind(null, tenantSlug, item.id)}
+                    submit="Delete"
+                    variant="destructive"
+                    size="sm"
+                    confirm={`Delete ${item.name}? Past orders keep it.`}
+                  />
                 </div>
               ),
             },

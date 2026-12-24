@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getMenuCategories, getMenuItems } from "@/db/queries/menu";
-import { getTenantBySlug } from "@/lib/tenant-context";
+import { getTenantAccount, getTenantBySlug } from "@/lib/tenant-context";
+import { getOutlets } from "@/db/queries/outlets";
 import { MenuItemCard } from "@/app/[tenantSlug]/(customer)/menu/menu-item-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
@@ -17,15 +18,24 @@ export default async function MenuPage({
   const tenant = await getTenantBySlug(tenantSlug);
   if (!tenant) return null;
 
-  const [categories, items] = await Promise.all([
+  const [categories, items, outlets, account] = await Promise.all([
     getMenuCategories(tenant.id),
     getMenuItems(tenant.id, { onlyAvailable: true }),
+    getOutlets(tenant.id, { onlyActive: true }),
+    getTenantAccount(tenant.id),
   ]);
+  // The same rule as at checkout, so that nobody fills a cart for nothing.
+  const canOrder = account.canChange && outlets.some((o) => o.acceptingOrders);
 
   const filteredItems = category ? items.filter((item) => item.categoryId === category) : items;
 
   return (
     <div className="flex flex-col gap-6">
+      {!canOrder && (
+        <p className="rounded-[var(--radius-md)] bg-amber-50 p-3 text-sm text-amber-900">
+          Not taking online orders right now. Please order at the counter.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Link
           href={`/${tenantSlug}/menu`}
@@ -55,7 +65,7 @@ export default async function MenuPage({
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filteredItems.map((item) => (
-            <MenuItemCard key={item.id} item={item} />
+            <MenuItemCard key={item.id} item={item} currency={tenant.currency} canOrder={canOrder} />
           ))}
         </div>
       )}

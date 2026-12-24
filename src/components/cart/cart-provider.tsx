@@ -1,21 +1,14 @@
 "use client";
 
 import { createContext, useEffect, useState, type ReactNode } from "react";
-
-export type CartItem = {
-  menuItemId: string;
-  name: string;
-  price: number;
-  quantity: number;
-};
+import { addLine, setLineQuantity, type CartItem, type NewCartItem } from "@/lib/cart";
 
 export interface CartContextValue {
   items: CartItem[];
-  addItem: (item: Omit<CartItem, "quantity">, quantity?: number) => void;
-  removeItem: (menuItemId: string) => void;
-  updateQuantity: (menuItemId: string, quantity: number) => void;
+  addItem: (item: NewCartItem, quantity?: number) => void;
+  /** `key` is lineKey(item). A quantity of 0 removes the line. */
+  updateQuantity: (key: string, quantity: number) => void;
   clearCart: () => void;
-  subtotal: number;
   itemCount: number;
 }
 
@@ -51,38 +44,16 @@ export function CartProvider({ tenantSlug, children }: { tenantSlug: string; chi
     localStorage.setItem(storageKey(tenantSlug), JSON.stringify(items));
   }, [items, tenantSlug, hydrated]);
 
-  function addItem(item: Omit<CartItem, "quantity">, quantity = 1) {
-    setItems((prev) => {
-      const existing = prev.find((i) => i.menuItemId === item.menuItemId);
-      if (existing) {
-        return prev.map((i) =>
-          i.menuItemId === item.menuItemId ? { ...i, quantity: i.quantity + quantity } : i,
-        );
-      }
-      return [...prev, { ...item, quantity }];
-    });
-  }
-
-  function removeItem(menuItemId: string) {
-    setItems((prev) => prev.filter((i) => i.menuItemId !== menuItemId));
-  }
-
-  function updateQuantity(menuItemId: string, quantity: number) {
-    setItems((prev) => {
-      if (quantity <= 0) return prev.filter((i) => i.menuItemId !== menuItemId);
-      return prev.map((i) => (i.menuItemId === menuItemId ? { ...i, quantity } : i));
-    });
-  }
-
-  function clearCart() {
-    setItems([]);
-  }
-
-  const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
-  const itemCount = items.reduce((sum, i) => sum + i.quantity, 0);
-
   return (
-    <CartContext.Provider value={{ items, addItem, removeItem, updateQuantity, clearCart, subtotal, itemCount }}>
+    <CartContext.Provider
+      value={{
+        items,
+        addItem: (item, quantity) => setItems((prev) => addLine(prev, item, quantity)),
+        updateQuantity: (key, quantity) => setItems((prev) => setLineQuantity(prev, key, quantity)),
+        clearCart: () => setItems([]),
+        itemCount: items.reduce((sum, i) => sum + i.quantity, 0),
+      }}
+    >
       {children}
     </CartContext.Provider>
   );

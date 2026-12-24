@@ -1,25 +1,23 @@
 import type { NextAuthConfig } from "next-auth";
+import type { PlatformRole } from "@/lib/platform";
+
+export type LoginFacts = { platformRole: PlatformRole | null; twoStep: boolean; verified: boolean };
 
 /**
- * Edge-safe subset of the NextAuth config, shared between middleware (which runs
- * on the Edge runtime) and the full config in auth.ts. Must never import anything
- * that pulls in `pg` or `bcryptjs` (Node-only) — the Drizzle adapter and the
- * Credentials provider's authorize() belong in auth.ts, not here.
+ * The part of the login setup shared with proxy.ts, which only checks that a
+ * login cookie is genuine. It must never import the database: whether the
+ * account still exists and what it may do is looked up in auth.ts, every time.
  */
 export const authConfig = {
   pages: { signIn: "/login" },
   session: { strategy: "jwt" },
   providers: [],
   callbacks: {
-    jwt({ token, user }) {
-      if (user) {
-        token.platformRole = (user as { platformRole: "admin" | null }).platformRole;
-      }
-      return token;
-    },
     session({ session, token }) {
       session.user.id = token.sub!;
-      session.user.platformRole = token.platformRole ?? null;
+      session.user.platformRole = token.facts?.platformRole ?? null;
+      session.user.twoStep = token.facts?.twoStep ?? false;
+      session.user.verified = token.facts?.verified ?? false;
       return session;
     },
   },

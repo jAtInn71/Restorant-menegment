@@ -5,6 +5,11 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** Ids from the address bar: a malformed one should be "not found", not a database error. */
+export function isUuid(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+}
+
 /** Picks black or white foreground text for a hex background, by relative luminance. */
 export function getContrastColor(hex: string): string {
   const match = /^#?([0-9a-f]{6})$/i.exec(hex);

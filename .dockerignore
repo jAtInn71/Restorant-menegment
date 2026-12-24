@@ -1,0 +1,14 @@
+.git
+.github
+.next
+.claude
+node_modules
+docs
+tests
+storage
+public/uploads
+deploy/secrets
+.env*
+*.tsbuildinfo
+deploy/secrets*
+deploy/*.env

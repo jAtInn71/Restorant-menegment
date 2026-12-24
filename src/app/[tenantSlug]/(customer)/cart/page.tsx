@@ -10,5 +10,6 @@ export default async function CartPage({
   const tenant = await getTenantBySlug(tenantSlug);
   if (!tenant) return null;
 
-  return <CartView tenantSlug={tenantSlug} taxRate={Number(tenant.taxRate)} currency={tenant.currency} />;
+  const { currency, taxRate, pricesIncludeTax, roundOff } = tenant;
+  return <CartView tenantSlug={tenantSlug} tenant={{ currency, taxRate, pricesIncludeTax, roundOff }} />;
 }

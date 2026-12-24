@@ -2,28 +2,34 @@
 
 import { useActionState, useState } from "react";
 import { FormField } from "@/components/ui/form-field";
-import { Input, Textarea } from "@/components/ui/input";
+import { FieldError, Input, Textarea } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormActionState } from "@/lib/action-state";
-import type { menuCategories, menuItems } from "@/db/schema";
+import { OptionRows } from "@/app/[tenantSlug]/owner/menu/option-rows";
+import { Select } from "@/components/ui/select";
+import type { MenuItemWithOptions, ModifierGroup } from "@/db/queries/menu";
+import type { menuCategories } from "@/db/schema";
+import { submitWithoutReset } from "@/lib/submit-without-reset";
 
 const initialState: FormActionState = undefined;
 
 export function MenuItemForm({
   action,
   categories,
+  groups,
   item,
 }: {
   action: (prevState: FormActionState, formData: FormData) => Promise<FormActionState>;
   categories: (typeof menuCategories.$inferSelect)[];
-  item?: typeof menuItems.$inferSelect;
+  groups: ModifierGroup[];
+  item?: MenuItemWithOptions;
 }) {
-  const [state, formAction] = useActionState(action, initialState);
+  const [state, formAction, pending] = useActionState(action, initialState);
   const [preview, setPreview] = useState<string | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
 
   return (
-    <form action={formAction} className="flex max-w-lg flex-col gap-4">
+    <form onSubmit={submitWithoutReset(formAction)} className="flex max-w-lg flex-col gap-4">
       <FormField label="Name" htmlFor="name" error={state?.fieldErrors?.name}>
         <Input id="name" name="name" defaultValue={item?.name} required />
       </FormField>
@@ -34,19 +40,47 @@ export function MenuItemForm({
         <Input id="price" name="price" type="number" step="0.01" min="0" defaultValue={item?.price} required />
       </FormField>
       <FormField label="Category" htmlFor="categoryId" error={state?.fieldErrors?.categoryId}>
-        <select
-          id="categoryId"
-          name="categoryId"
-          defaultValue={item?.categoryId ?? ""}
-          className="h-10 w-full rounded-[var(--radius-md)] border border-slate-300 bg-white px-3 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
-        >
+        <Select id="categoryId" name="categoryId" defaultValue={item?.categoryId ?? ""}>
           <option value="">No category</option>
           {categories.map((cat) => (
             <option key={cat.id} value={cat.id}>
               {cat.name}
             </option>
           ))}
-        </select>
+        </Select>
+      </FormField>
+      <fieldset>
+        <legend className="mb-1.5 text-sm font-medium text-slate-700">Sizes (optional)</legend>
+        <p className="mb-2 text-xs text-slate-500">
+          For example half and full. When a dish has sizes, their prices are used instead of the price above.
+        </p>
+        <OptionRows name="variants" initial={item?.variants ?? []} addLabel="Add a size" />
+        <FieldError>{state?.fieldErrors?.variants}</FieldError>
+      </fieldset>
+      {groups.length > 0 && (
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium text-slate-700">Add-ons customers can choose</legend>
+          {groups.map((g) => (
+            <label key={g.id} className="flex items-center gap-2 py-1 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                name="groupIds"
+                value={g.id}
+                defaultChecked={item?.groups.some((x) => x.id === g.id)}
+                className="h-4 w-4 rounded border-slate-300"
+              />
+              {g.name} <span className="text-slate-500">({g.options.map((o) => o.name).join(", ")})</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <FormField label="Tax for this dish, % (empty = restaurant tax)" htmlFor="taxPercent" error={state?.fieldErrors?.taxPercent}>
+        <Input
+          id="taxPercent"
+          name="taxPercent"
+          inputMode="decimal"
+          defaultValue={item?.taxRate ? String(Number((Number(item.taxRate) * 100).toFixed(2))) : ""}
+        />
       </FormField>
       <FormField label="Photo" htmlFor="image" error={state?.fieldErrors?.image}>
         <div className="flex flex-col gap-2">
@@ -100,7 +134,7 @@ export function MenuItemForm({
         </label>
       </div>
       {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
-      <SubmitButton>{item ? "Save changes" : "Add dish"}</SubmitButton>
+      <SubmitButton pending={pending}>{item ? "Save changes" : "Add dish"}</SubmitButton>
     </form>
   );
 }
