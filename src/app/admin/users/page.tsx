@@ -45,10 +45,10 @@ export default async function UsersAdminPage({ searchParams }: { searchParams: P
       {rows.map((user) => (
         <Card key={user.id} className="flex flex-col gap-3 p-4 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-medium break-all">{user.email}</p>
+            <p className="font-medium break-all">{user.email ?? user.phone}</p>
             {user.platformRole && <Badge className="bg-indigo-100 text-indigo-800">{PLATFORM_ROLE_LABELS[user.platformRole]}</Badge>}
             {user.disabledAt && <Badge className="bg-red-100 text-red-800">Switched off</Badge>}
-            {!user.verified && <Badge className="bg-amber-100 text-amber-800">Email not confirmed</Badge>}
+            {!user.verified && user.email && <Badge className="bg-amber-100 text-amber-800">Email not confirmed</Badge>}
             {user.twoStep && <Badge className="bg-emerald-100 text-emerald-800">Two-step login</Badge>}
           </div>
           <p className="text-slate-600">
@@ -83,7 +83,7 @@ export default async function UsersAdminPage({ searchParams }: { searchParams: P
                     submit={user.disabledAt ? "Switch on again" : "Switch off"}
                     size="sm"
                     variant={user.disabledAt ? "outline" : "destructive"}
-                    confirm={user.disabledAt ? undefined : `Switch off ${user.email}? They are logged out at once.`}
+                    confirm={user.disabledAt ? undefined : `Switch off ${user.email ?? user.phone}? They are logged out at once.`}
                   />
                 )}
                 {manage && (

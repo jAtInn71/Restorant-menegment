@@ -1,13 +1,17 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { userTokens } from "@/db/schema";
+import { loginCodes, userTokens } from "@/db/schema";
 import { deleteOldEmails, sendWaitingEmails } from "@/db/queries/emails";
 import { deleteOldHealthRecords, recordJob } from "@/db/queries/health";
+import { recheckGuestPayments } from "@/db/queries/guest-payments";
+import { deleteOldMessages, sendWaitingMessages } from "@/db/queries/messages";
 import { deleteOldLimits } from "@/db/queries/rate-limit";
 import { runBilling } from "@/lib/collect";
 
 const JOBS = [
   { name: "mail", everyMinutes: 1, work: sendWaitingEmails },
+  { name: "messages", everyMinutes: 1, work: () => sendWaitingMessages() },
+  { name: "guest-payments", everyMinutes: 5, work: () => recheckGuestPayments() },
   { name: "billing", everyMinutes: 10, work: () => runBilling() },
   {
     name: "clean-up",
@@ -16,6 +20,8 @@ const JOBS = [
       await deleteOldLimits();
       await db.delete(userTokens).where(sql`${userTokens.expiresAt} < now() - interval '30 days'`);
       await deleteOldEmails();
+      await deleteOldMessages();
+      await db.delete(loginCodes).where(sql`${loginCodes.expiresAt} < now()`);
       await deleteOldHealthRecords();
     },
   },

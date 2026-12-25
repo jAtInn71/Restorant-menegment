@@ -10,6 +10,8 @@ import {
   reversePayment,
   voidBill,
 } from "@/db/queries/billing";
+import { assignDriver, dispatchDelivery, finishDelivery } from "@/db/queries/deliveries";
+import { refundOnlinePayment } from "@/db/queries/guest-payments";
 import { acknowledgeTicket } from "@/db/queries/kitchen";
 import { addItems, advanceItems, cancelOrder, createOrder, setDiscount, voidItem } from "@/db/queries/orders";
 import { closeShift, openShift } from "@/db/queries/shifts";
@@ -28,6 +30,7 @@ import {
   openShiftSchema,
   paymentSchema,
   reasonFormSchema,
+  refundOnlineSchema,
   refundSchema,
   voidItemSchema,
   type CartLine,
@@ -53,7 +56,9 @@ const FINISHING = { whenUnpaid: true };
 // ============ Orders ============
 
 export type StaffOrderInput = {
-  orderType: "dine_in" | "takeaway";
+  orderType: "dine_in" | "takeaway" | "delivery";
+  areaId?: string;
+  address?: string;
   tableId?: string;
   guestCount?: number;
   guestName?: string;
@@ -72,9 +77,10 @@ export async function placeStaffOrder(
   if (!parsed.success) return { error: Object.values(flattenZodErrors(parsed.error))[0] ?? "Check the order details" };
   let orderId: string | undefined;
   const result = await perform(slug, "takeOrders", outletId, async ({ tenant, userId }) => {
-    const { guestName, guestPhone, ...rest } = parsed.data;
+    const { guestName, guestPhone, areaId, address, ...rest } = parsed.data;
     const order = await createOrder(tenant, {
       ...rest,
+      delivery: areaId && address ? { areaId, address } : undefined,
       guestName: guestName || undefined,
       guestPhone: guestPhone || undefined,
       outletId,
@@ -240,6 +246,33 @@ export async function refundAction(
     refundPayment(tenant, actor, orderId, paymentId, data),
     FINISHING,
   );
+}
+
+export async function refundOnlineAction(
+  slug: string,
+  outletId: string,
+  orderId: string,
+  paymentId: string,
+  _prev: FormActionState,
+  formData: FormData,
+) {
+  return submit(slug, "adjust", outletId, refundOnlineSchema, formData, ({ actor }, data) =>
+    refundOnlinePayment(actor, orderId, paymentId, data),
+    FINISHING,
+  );
+}
+
+// ============ Deliveries ============
+
+export async function assignDriverAction(slug: string, outletId: string, orderId: string, _prev: FormActionState, formData: FormData) {
+  return perform(slug, "dispatch", outletId, ({ actor }) => assignDriver(actor, orderId, formData.get("driverId")?.toString() || null), FINISHING);
+}
+
+/** Drivers may only move what was given to them. */
+export async function moveDelivery(slug: string, outletId: string, orderId: string, to: "dispatched" | "delivered"): Promise<FormActionState> {
+  if (to !== "dispatched" && to !== "delivered") return { error: "Unknown step" };
+  const move = to === "dispatched" ? dispatchDelivery : finishDelivery;
+  return perform(slug, "deliver", outletId, ({ actor, role }) => move(actor, orderId, !can(role, "dispatch")), FINISHING);
 }
 
 // ============ Shifts ============

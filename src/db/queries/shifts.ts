@@ -51,7 +51,7 @@ export async function getShiftTotals(tx: Pick<Tx, "select">, shiftId: string): P
     .where(eq(payments.shiftId, shiftId))
     .groupBy(payments.method);
   const totals: MethodTotals = { cash: 0, upi: 0, card: 0, other: 0 };
-  for (const row of rows) totals[row.method] = toPaise(row.net);
+  for (const row of rows) if (row.method !== "online") totals[row.method] = toPaise(row.net);
   return totals;
 }
 

@@ -67,8 +67,8 @@ export function MaterialRows({
       ...(start && { price: start.price }),
     });
   };
-  // Empty amounts are sent as they are, so the server can say what is missing.
-  const values = rows.map(({ row }) => ({
+  // A row nobody touched does not count. Otherwise empty amounts are sent as they are, so the server can say what is missing.
+  const values = rows.filter(({ row }) => row.materialId || fields.some((f) => row[f])).map(({ row }) => ({
     materialId: row.materialId,
     unit: row.unit,
     ...Object.fromEntries(fields.map((f) => [f, row[f] ?? ""])),

@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { getTenantsForUser } from "@/db/queries/memberships";
 import { getPlatformSettings } from "@/db/queries/platform";
+import { getOrganizationsForUser } from "@/db/queries/supplier-organizations";
 import { auth } from "@/lib/auth";
 import { ROLE_LABELS } from "@/lib/permissions";
 
@@ -15,7 +16,11 @@ export default async function RestaurantsPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
   const { user } = session;
-  const [mine, settings] = [await getTenantsForUser(user.id), await getPlatformSettings()];
+  const [mine, companies, settings] = [
+    await getTenantsForUser(user.id),
+    await getOrganizationsForUser(user.id),
+    await getPlatformSettings(),
+  ];
   const contact = [settings.supportEmail, settings.supportPhone].filter(Boolean).join(" or ");
 
   return (
@@ -40,7 +45,7 @@ export default async function RestaurantsPage() {
           Open the platform admin
         </Link>
       )}
-      {mine.length === 0 ? (
+      {mine.length === 0 && companies.length > 0 ? null : mine.length === 0 ? (
         <EmptyState title="No restaurants yet" description="Add your restaurant to start your free trial. If you were invited to a team, open the link in that mail." />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -68,6 +73,41 @@ export default async function RestaurantsPage() {
             </Card>
           ))}
         </div>
+      )}
+      {companies.length > 0 ? (
+        <section className="flex flex-col gap-4">
+          <h2 className="text-sm font-semibold text-slate-900">Your supplier companies</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {companies.map(({ organization, role }) => (
+              <Card key={organization.id}>
+                <CardHeader>
+                  <CardTitle>{organization.name}</CardTitle>
+                </CardHeader>
+                {organization.suspendedAt ? (
+                  <CardContent className="flex flex-col gap-1 text-sm text-red-700">
+                    <p className="font-medium">Switched off.</p>
+                    <p>{organization.suspendReason}</p>
+                    {contact && <p className="text-slate-500">Questions? {contact}</p>}
+                  </CardContent>
+                ) : (
+                  <CardContent className="flex items-center justify-between">
+                    <span className="text-sm text-slate-500">Supplier, {role}</span>
+                    <Link href={`/supplier/${organization.id}`} className={buttonVariants("outline", "sm")}>
+                      Open
+                    </Link>
+                  </CardContent>
+                )}
+              </Card>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <p className="text-sm text-slate-500">
+          Do you sell to restaurants?{" "}
+          <Link href="/supplier/new" className="font-medium text-accent hover:underline">
+            Open a free supplier account
+          </Link>
+        </p>
       )}
     </div>
   );

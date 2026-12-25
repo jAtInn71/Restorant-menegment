@@ -5,6 +5,7 @@ import { reachesAllOutlets, STAFF_ROLES } from "@/lib/permissions";
 import { DOCUMENT_KINDS, MODULES, PLATFORM_ROLES } from "@/lib/platform";
 import { STATES } from "@/lib/states";
 import { CHOOSABLE_REASONS, lineAmount, STOCK_UNITS } from "@/lib/stock";
+import { SUPPLIER_PAYMENT_METHODS, SUPPLIER_ROLES } from "@/lib/supplier";
 
 // Rules ported from the old src/utils/validationUtils.js, expressed as zod schemas.
 
@@ -38,6 +39,13 @@ export const loginSchema = z.object({
   /** Only asked for when two-step login is on. */
   code: z.string().trim().max(20).optional(),
 });
+
+/** As people type it: with spaces, a leading 0 or +91. */
+export const loosePhoneSchema = z
+  .string()
+  .transform((s) => s.replace(/[\s-]/g, "").replace(/^(\+91|0091|91(?=\d{10}$)|0)/, ""))
+  .pipe(phoneSchema);
+export const phoneLoginSchema = z.object({ phone: loosePhoneSchema, code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code") });
 
 const taxPercentSchema = z
   .string()
@@ -105,13 +113,17 @@ export const modifierGroupSchema = z
 
 export const newStaffOrderSchema = z
   .object({
-    orderType: z.enum(["dine_in", "takeaway"]),
+    orderType: z.enum(["dine_in", "takeaway", "delivery"]),
     tableId: z.string().uuid().optional(),
+    areaId: z.string().uuid().optional(),
+    address: z.string().trim().max(300).optional(),
     guestCount: z.number().int().min(1).max(500).optional(),
     guestName: z.string().trim().max(80).optional(),
     guestPhone: phoneSchema.or(z.literal("")).optional(),
   })
-  .refine((o) => o.orderType === "takeaway" || o.tableId, "Choose a table");
+  .refine((o) => o.orderType !== "dine_in" || o.tableId, "Choose a table")
+  .refine((o) => o.orderType !== "delivery" || (o.areaId && o.address && o.address.length >= 5), "Choose the area and enter the full address")
+  .refine((o) => o.orderType !== "delivery" || (o.guestName && o.guestPhone), "The driver needs a name and a phone number");
 
 export const voidItemSchema = z.object({ quantity: z.coerce.number().int().min(1), reason: reasonSchema });
 export const reasonFormSchema = z.object({ reason: reasonSchema });
@@ -134,6 +146,8 @@ export const refundSchema = z.object({
   reason: reasonSchema,
   requestKey: requestKeySchema,
 });
+// `left` is what the page showed as still refundable, so an old page cannot give money back a second time.
+export const refundOnlineSchema = refundSchema.omit({ method: true }).extend({ left: rupees() });
 export const openShiftSchema = z.object({ openingCash: rupees() });
 export const closeShiftSchema = z.object({ countedCash: rupees(), note: z.string().trim().max(300) });
 
@@ -190,8 +204,8 @@ const jsonRows = <T extends z.ZodType>(rows: T) =>
 const oncePerMaterial = (rows: { materialId: string }[]) => new Set(rows.map((r) => r.materialId)).size === rows.length;
 const materialIdSchema = z.string().uuid("Choose a material in every row");
 const unitSchema = z.string().min(1, "Choose a unit in every row").max(30);
-const totalFits = (rows: { quantity: number; price: number }[]) =>
-  rows.reduce((sum, r) => sum + lineAmount(r.quantity, r.price), 0) <= MAX_MONEY * 100;
+const totalFits = (rows: { quantity: number; price?: number }[]) =>
+  rows.reduce((sum, r) => sum + lineAmount(r.quantity, r.price ?? 0), 0) <= MAX_MONEY * 100;
 
 export const materialSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(80),
@@ -253,7 +267,8 @@ export const purchaseOrderSchema = z.object({
 });
 export const receiptSchema = z.object({
   supplierId: supplierIdSchema.or(z.literal("")).optional(),
-  supplierBillNumber: optionalText(40),
+  // A connected supplier's invoice has its own page, so that form does not ask for a number.
+  supplierBillNumber: optionalText(40).optional(),
   note: optionalText(300),
   lines: jsonRows(
     z
@@ -263,7 +278,8 @@ export const receiptSchema = z.object({
           unit: unitSchema,
           quantity: blankAsZero,
           rejectedQuantity: blankAsZero.optional(),
-          price: rupees(),
+          // Not asked for when a connected supplier delivers: the agreed price counts.
+          price: rupees().optional(),
           batch: optionalText(40).optional(),
           expiresOn: daySchema.optional(),
         }),
@@ -314,19 +330,64 @@ export const cartLinesSchema = z
   .max(100);
 export type CartLine = z.input<typeof cartLinesSchema>[number];
 
-export const guestCheckoutSchema = z.object({
-  guestName: z.string().trim().min(1, "Name is required"),
-  guestPhone: phoneSchema,
-  outletId: z.string().uuid(),
-  orderType: z.enum(["dine_in", "takeaway"]),
-  tableId: z.string().uuid().optional(),
-  tableNumber: z.string().trim().max(30).optional(),
+const guestNameSchema = z.string().trim().min(1, "Name is required").max(80);
+export const guestCheckoutSchema = z.discriminatedUnion("orderType", [
+  // At the table the food finds its guest anyway. The table itself comes from the scanned code.
+  z.object({
+    orderType: z.literal("dine_in"),
+    guestName: z.string().trim().max(80).default(""),
+    guestPhone: loosePhoneSchema.or(z.literal("")).default(""),
+  }),
+  z.object({ orderType: z.literal("takeaway"), outletId: z.string().uuid(), guestName: guestNameSchema, guestPhone: loosePhoneSchema }),
+  z.object({
+    orderType: z.literal("delivery"),
+    outletId: z.string().uuid(),
+    guestName: guestNameSchema,
+    guestPhone: loosePhoneSchema,
+    areaId: z.string("Choose your area").uuid("Choose your area"),
+    address: z.string("Enter your address").trim().min(5, "Enter your full address").max(300),
+  }),
+]);
+
+const blankMoney = z.string().transform((s) => s.trim() || "0").pipe(rupees());
+export const deliveryAreaSchema = z.object({
+  name: z.string().trim().min(1, "Name the area").max(80),
+  charge: blankMoney,
+  minOrder: blankMoney,
+  freeFrom: z.string().transform((s) => s.trim() || null).pipe(rupees().nullable()),
+  isActive: checkbox,
+});
+
+const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a time such as 19:30");
+export const bookingRulesSchema = z
+  .object({
+    takesBookings: checkbox,
+    bookingFrom: timeSchema,
+    bookingTo: timeSchema,
+    bookingMinutes: z.coerce.number().int().min(30, "At least 30 minutes").max(360, "At most 6 hours"),
+  })
+  .refine((r) => r.bookingFrom < r.bookingTo, { path: ["bookingTo"], message: "The last time must be after the first" });
+export const bookingSchema = z.object({
+  guestName: guestNameSchema,
+  guestPhone: loosePhoneSchema,
+  partySize: z.coerce.number().int().min(1, "At least 1 person").max(100, "Please call us for such a large group"),
+  day: z.string().refine(isDay, "Choose a day"),
+  time: timeSchema,
+  note: optionalText(200).optional(),
+  requestKey: requestKeySchema,
+});
+
+export const paymentAccountSchema = z.object({
+  keyId: z.string().trim().regex(/^rzp_(test|live)_[A-Za-z0-9]{6,40}$/, "The key id starts with rzp_live_ or rzp_test_"),
+  keySecret: z.string().trim().max(100),
+  webhookSecret: z.string().trim().max(100).refine((s) => s === "" || s.length >= 12, "Use at least 12 characters"),
+  enabled: checkbox,
 });
 
 // Restaurants live at /<slug>, so these would clash with the app's own pages
 // (or ones the product plan reserves).
 export const RESERVED_SLUGS = new Set([
-  "dev", "features", "files", "forgot-password", "health", "home", "reset-password", "restaurants", "robots.txt",
+  "book", "dev", "features", "files", "forgot-password", "health", "home", "reset-password", "restaurants", "robots.txt",
   "sitemap.xml", "verify-email",
   "about", "account", "admin", "api", "app", "auth", "billing", "blog", "contact", "dashboard", "demo",
   "help", "invite", "login", "logout", "manager", "onboarding", "owner", "pricing", "privacy", "public", "settings",
@@ -490,6 +551,114 @@ export const announcementSchema = z.object({
 });
 
 /** Flattens a zod safeParse error into a `{ field: message }` map for form display. */
+// ============ Supplier network ============
+
+/** Collects fields named "quantity:<id>", "price:<id>" and so on into one row for each id. */
+export function rowsFrom(form: FormData, fields: string[]) {
+  const rows = new Map<string, Record<string, string>>();
+  for (const [key, value] of form) {
+    const [field, id] = key.split(":");
+    if (!id || !fields.includes(field) || typeof value !== "string") continue;
+    rows.set(id, { ...rows.get(id), id, [field]: value });
+  }
+  return [...rows.values()];
+}
+const idSchema = z.string().uuid("This was not found. Load the page again");
+const loosePhoneOrEmpty = z.string().trim().transform((s) => s || null).pipe(loosePhoneSchema.nullable());
+
+export const newOrganizationSchema = z.object({
+  name: z.string().trim().min(2, "Enter the company name").max(100),
+  email: emailSchema,
+  phone: loosePhoneOrEmpty,
+});
+export const organizationSchema = newOrganizationSchema
+  .extend({
+    legalName: optionalText(120),
+    address: optionalText(300),
+    gstin: gstinSchema.transform((s) => s || null),
+    stateCode: stateSchema.or(z.literal("")).transform((s) => s || null),
+    deliveryAreas: z
+      .string()
+      .max(3000)
+      .transform((text) => [...new Set(text.split(/[,\n]/).map((s) => s.trim()).filter(Boolean))])
+      .pipe(z.array(z.string().max(60, "One delivery area is too long. Put a comma between areas")).max(100, "Use 100 areas or fewer")),
+    paymentDetails: optionalText(500),
+    invoicePrefix: z
+      .string()
+      .trim()
+      .toUpperCase()
+      // With the year and number this stays within the 16 characters GST allows.
+      .regex(/^[A-Z0-9]{1,4}$/, "Use 1 to 4 letters or digits for the invoice numbers")
+      .refine((s) => s !== "CN" && s !== "DN", "CN and DN are used for credit notes and delivery notes"),
+  })
+  .refine((o) => !o.gstin || (o.address && o.stateCode === o.gstin.slice(0, 2)), {
+    path: ["gstin"],
+    message: "With a GSTIN, also fill in the address and the state of this GSTIN",
+  });
+export const colleagueSchema = z.object({ email: emailSchema, role: z.enum(SUPPLIER_ROLES) });
+export const supplierInviteSchema = z.object({ email: emailSchema.or(z.literal("")).transform((s) => s || null) });
+
+export const productSchema = z.object({
+  name: z.string().trim().min(1, "Product name is required").max(80),
+  code: optionalText(30),
+  category: optionalText(40),
+  pack: z.string().trim().min(1, "Enter the pack, such as Bag, Box or kg").max(20),
+  size: positiveAmount(100_000),
+  unit: z.enum(STOCK_UNITS),
+  price: rupees(),
+  gstRate: taxPercentSchema.transform(percentToRate),
+  hsnCode: z.string().trim().regex(/^(\d{4}|\d{6}|\d{8})?$/, "An HSN code has 4, 6 or 8 digits").transform((s) => s || null),
+  isActive: checkbox,
+});
+export const termsSchema = z.object({
+  creditLimit: z.literal("").transform(() => null).or(rupees()),
+  paymentDays: wholeNumber(365),
+});
+const filled = (field: string) => (rows: Record<string, string>[]) => rows.filter((r) => r[field]?.trim());
+const rawRows = z.array(z.record(z.string(), z.string())).max(1000);
+export const privatePricesSchema = z.object({
+  prices: rawRows.transform(filled("price")).pipe(z.array(z.object({ id: idSchema, price: rupees() }))),
+});
+export const productLinksSchema = z.object({
+  links: rawRows
+    .transform(filled("material"))
+    .pipe(z.array(z.object({ id: idSchema, material: z.literal("new").or(z.string().uuid("Choose a material in the list")) }))),
+});
+export const answerSchema = z.object({
+  lines: z
+    .array(z.object({ id: idSchema, quantity: blankAsZero, price: rupees() }))
+    .min(1)
+    .max(200)
+    .refine(totalFits, "The total is too large"),
+  promisedOn: daySchema,
+  note: optionalText(300),
+  overLimit: checkbox,
+});
+export const supplierDeliverySchema = z.object({
+  lines: z
+    .array(z.object({ id: idSchema, quantity: blankAsZero, batch: optionalText(40), expiresOn: daySchema }))
+    .min(1, "Nothing is left to deliver")
+    .max(200),
+  driverName: optionalText(80),
+  driverPhone: loosePhoneOrEmpty,
+  vehicle: optionalText(40),
+  note: optionalText(300),
+  leaveNow: checkbox,
+  requestKey: requestKeySchema,
+});
+export const supplierBillSchema = z.object({
+  gst: z.array(z.object({ id: idSchema, gst: taxPercentSchema.transform(percentToRate) })).max(200),
+  note: optionalText(300),
+  requestKey: requestKeySchema,
+});
+export const supplierPaymentSchema = z.object({
+  amount: rupees().refine((n) => n > 0, "Enter an amount more than 0"),
+  method: z.enum(SUPPLIER_PAYMENT_METHODS),
+  reference: optionalText(60),
+  paidOn: z.string().refine(isDay, "Enter the date of the payment"),
+  requestKey: requestKeySchema,
+});
+
 export function flattenZodErrors(error: z.ZodError) {
   const errors: Record<string, string> = {};
   for (const issue of error.issues) {

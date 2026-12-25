@@ -1,6 +1,6 @@
 import type { Module } from "@/lib/platform";
 
-export const STAFF_ROLES = ["owner", "manager", "cashier", "waiter", "kitchen", "storekeeper", "accountant"] as const;
+export const STAFF_ROLES = ["owner", "manager", "cashier", "waiter", "kitchen", "storekeeper", "accountant", "driver"] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 export type TenantRole = StaffRole | "customer";
 
@@ -12,6 +12,7 @@ export const ROLE_LABELS: Record<TenantRole, string> = {
   kitchen: "Kitchen",
   storekeeper: "Store keeper",
   accountant: "Accountant",
+  driver: "Driver",
   customer: "Customer",
 };
 
@@ -24,6 +25,14 @@ const GRANTS = {
   takeOrders: ["owner", "manager", "cashier", "waiter"],
   viewKitchen: ["owner", "manager", "kitchen", "waiter"],
   cook: ["owner", "manager", "kitchen"],
+  /** Delivery areas and booking rules. */
+  delivery: ["owner", "manager"],
+  /** Give a delivery to a driver and send it off. */
+  dispatch: ["owner", "manager", "cashier"],
+  /** The deliveries screen. Drivers see and finish only their own. */
+  deliver: ["owner", "manager", "cashier", "driver"],
+  /** Table bookings and the waiting list. */
+  bookings: ["owner", "manager", "cashier", "waiter"],
   /** Bills, payments, shifts and discounts up to the cashier limit. */
   takePayment: ["owner", "manager", "cashier"],
   /** Void items, cancel orders, void bills, reverse and refund payments, any discount. */
@@ -35,6 +44,8 @@ const GRANTS = {
   recordWaste: ["owner", "manager", "storekeeper", "kitchen"],
   /** Approve purchase orders and stock counts; undo receipts and waste entries. */
   approveStock: ["owner", "manager"],
+  /** What connected suppliers are owed, and writing down payments to them. */
+  paySuppliers: ["owner", "manager", "accountant"],
 } satisfies Record<string, StaffRole[]>;
 
 export type Permission = keyof typeof GRANTS;
@@ -46,6 +57,7 @@ const NEEDS_MODULE: Partial<Record<Permission, Module>> = {
   manageStock: "materials",
   recordWaste: "materials",
   approveStock: "materials",
+  paySuppliers: "materials",
 };
 export const moduleFor = (permission: Permission | null) => (permission ? NEEDS_MODULE[permission] : undefined);
 
@@ -68,6 +80,7 @@ export function staffHome(slug: string, role: StaffRole) {
   if (role === "manager") return `/${slug}/manager`;
   if (role === "kitchen") return `/${slug}/staff/kitchen`;
   if (role === "storekeeper") return `/${slug}/staff/stock`;
+  if (role === "driver") return `/${slug}/staff/deliveries`;
   if (role === "accountant") return `/${slug}/staff/report`;
   return `/${slug}/staff`;
 }

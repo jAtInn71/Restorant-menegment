@@ -6,7 +6,7 @@ import { AppError } from "@/lib/errors";
 import { runAction } from "@/lib/run-action";
 import { requireOutlet } from "@/lib/tenant-context";
 import { tableSchema, flattenZodErrors } from "@/lib/validation";
-import { createTable, updateTable, deleteTable } from "@/db/queries/tables";
+import { createTable, updateTable, deleteTable, renewTableCode } from "@/db/queries/tables";
 import type { FormActionState } from "@/lib/action-state";
 
 function parseTable(formData: FormData) {
@@ -71,6 +71,14 @@ export async function deleteTableAction(
   return runAction(async () => {
     const { actor } = await requireOutlet(tenantSlug, "tables", outletId);
     await deleteTable(actor, tableId);
+    revalidatePath(`/${tenantSlug}`, "layout");
+  });
+}
+
+export async function renewCodeAction(tenantSlug: string, outletId: string, tableId: string): Promise<FormActionState> {
+  return runAction(async () => {
+    const { actor } = await requireOutlet(tenantSlug, "tables", outletId);
+    await renewTableCode(actor, tableId);
     revalidatePath(`/${tenantSlug}`, "layout");
   });
 }

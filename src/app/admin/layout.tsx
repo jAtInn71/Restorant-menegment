@@ -6,6 +6,7 @@ import { requirePlatform } from "@/lib/platform-context";
 const LINKS: { path: string; label: string; needs: PlatformPermission; exact?: boolean; group: string }[] = [
   { group: "Business", path: "", label: "Dashboard", needs: "view", exact: true },
   { group: "Business", path: "/restaurants", label: "Restaurants", needs: "view" },
+  { group: "Business", path: "/suppliers", label: "Suppliers", needs: "view" },
   { group: "Business", path: "/leads", label: "Demo requests", needs: "sell" },
   { group: "Business", path: "/tickets", label: "Questions", needs: "support" },
   { group: "Money", path: "/invoices", label: "Invoices", needs: "billing" },

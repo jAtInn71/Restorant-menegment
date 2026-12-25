@@ -29,8 +29,10 @@ export function verifyPaymentSignature(params: { orderId: string; paymentId: str
   return sameText(hmac(process.env.RAZORPAY_KEY_SECRET!, `${params.orderId}|${params.paymentId}`), params.signature);
 }
 
+export const isSignedBy = (secret: string, text: string, signature: string) => sameText(hmac(secret, text), signature);
+
 export function verifyWebhookSignature(rawBody: string, signature: string) {
-  return sameText(hmac(process.env.RAZORPAY_WEBHOOK_SECRET!, rawBody), signature);
+  return isSignedBy(process.env.RAZORPAY_WEBHOOK_SECRET!, rawBody, signature);
 }
 
 /** True when Razorpay clearly said no. After a timeout the money may still have moved. */

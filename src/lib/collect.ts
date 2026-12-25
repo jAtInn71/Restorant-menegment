@@ -1,8 +1,9 @@
 import { and, eq, gt, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { subscriptionInvoices, subscriptions, tenants, webhookEvents } from "@/db/schema";
+import { subscriptionInvoices, subscriptions, tenants } from "@/db/schema";
 import { queueEmail } from "@/db/queries/emails";
 import { getInvoice, payInvoice, platformToday, remind, renewIfDue, voidStaleInvoices, type SubscriptionInvoice } from "@/db/queries/subscriptions";
+import { handleOnce } from "@/db/queries/webhooks";
 import { AppError } from "@/lib/errors";
 import { formatCurrency } from "@/lib/format";
 import { siteUrl } from "@/lib/mail";
@@ -160,16 +161,12 @@ async function collectAutomatically(invoiceId: string, now: Date) {
   }
 }
 
-/** Handles each message from Razorpay once. Problems stay visible under System health. */
 export async function handleWebhook(
   eventId: string,
   event: { event: string; payload?: { payment?: { entity?: { id?: string; order_id?: string; error_description?: string } } } },
 ) {
-  await db.insert(webhookEvents).values({ eventId, type: event.event }).onConflictDoNothing();
-  const [known] = await db.select().from(webhookEvents).where(eq(webhookEvents.eventId, eventId));
-  if (known.handledAt) return;
   const payment = event.payload?.payment?.entity;
-  try {
+  await handleOnce(eventId, event.event, async () => {
     if (payment?.id && ["payment.authorized", "payment.captured", "order.paid"].includes(event.event)) {
       await settlePayment(payment.id);
     } else if (payment?.order_id && event.event === "payment.failed") {
@@ -180,13 +177,7 @@ export async function handleWebhook(
         .where(and(eq(subscriptionInvoices.providerOrderId, payment.order_id), isNotNull(subscriptionInvoices.chargeAfter)));
       if (invoice) await chargeFailed(invoice, payment.error_description ?? "The bank refused", new Date());
     }
-    await db.update(webhookEvents).set({ handledAt: new Date(), lastError: null }).where(eq(webhookEvents.eventId, eventId));
-  } catch (err) {
-    const lastError = err instanceof AppError ? err.message : paymentErrorText(err);
-    await db.update(webhookEvents).set({ lastError }).where(eq(webhookEvents.eventId, eventId));
-    // Sending it again would not help a payment that needs a person to look at it.
-    if (!(err instanceof AppError)) throw err;
-  }
+  });
 }
 
 /** Everything about billing that has to happen by itself. One restaurant's problem never stops the others. */

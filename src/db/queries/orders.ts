@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   bills,
+  deliveryAreas,
   kitchenTickets,
   menuItemModifierGroups,
   menuItems,
@@ -17,9 +18,11 @@ import {
   type tenants,
 } from "@/db/schema";
 import { logAudit } from "@/db/queries/audit";
+import { notifyOrder } from "@/db/queries/messages";
 import { takeStockForItems, wasteVoidedItem } from "@/db/queries/stock";
 import { businessDate, lockRequest, nextNumber, type Actor, type Tx } from "@/db/tx";
 import { AppError } from "@/lib/errors";
+import { deliveryCharge } from "@/lib/delivery";
 import { calculateTotals, fromPaise, toPaise } from "@/lib/money";
 import { deriveOrderStatus, ITEM_MOVES, OPEN_STATUSES, type OrderStatus } from "@/lib/order-status";
 import { isUuid } from "@/lib/utils";
@@ -154,7 +157,22 @@ export async function getOrderMoney(tx: Pick<Tx, "select">, orderId: string) {
 async function assertEditable(tx: Tx, order: Order) {
   if (order.status === "completed" || order.status === "cancelled") throw new AppError("This order is already closed");
   if (await getLiveBill(tx, order.id)) throw new AppError("The bill is already made. Void it first to change the order");
+  if (order.dispatchedAt) throw new AppError("The driver has left with this order. Take a new order instead");
 }
+
+type Priced = Pick<typeof orderItems.$inferSelect, "priceSnapshot" | "quantity" | "taxRate">;
+
+/** The one way an order's items and rules become amounts, for the running total and the bill alike. */
+export const orderTotals = (order: Order, items: Priced[]) =>
+  calculateTotals(
+    items.map((i) => ({ price: i.priceSnapshot, quantity: i.quantity, taxRate: i.taxRate })),
+    {
+      pricesIncludeTax: order.pricesIncludeTax,
+      roundOff: order.roundsTotal,
+      discount: order.discountType && { type: order.discountType, value: order.discountValue! },
+      delivery: { charge: order.deliveryCharge, taxRate: order.deliveryTaxRate },
+    },
+  );
 
 /**
  * Brings totals, payment status, order status and the table back in line after
@@ -171,14 +189,7 @@ export async function recalculateOrder(tx: Tx, orderId: string) {
   // A bill fixes the amounts, and a cancelled order keeps its last total for the record.
   let total = toPaise(order.total);
   if (!bill && active.length > 0) {
-    const t = calculateTotals(
-      active.map((i) => ({ price: i.priceSnapshot, quantity: i.quantity, taxRate: i.taxRate })),
-      {
-        pricesIncludeTax: order.pricesIncludeTax,
-        roundOff: order.roundsTotal,
-        discount: order.discountType && { type: order.discountType, value: order.discountValue! },
-      },
-    );
+    const t = orderTotals(order, active);
     total = t.total;
     Object.assign(changes, {
       subtotal: fromPaise(t.subtotal),
@@ -200,6 +211,7 @@ export async function recalculateOrder(tx: Tx, orderId: string) {
   if (closed && order.status !== updated.status && order.tableId) {
     await releaseTable(tx, order.tableId, updated.status === "completed" ? "cleaning" : "available");
   }
+  if (order.status !== updated.status) await notifyOrder(tx, updated);
   return updated;
 }
 
@@ -220,7 +232,9 @@ export type NewOrderInput = {
   guestName?: string;
   guestPhone?: string;
   guestCount?: number;
-  orderType: "dine_in" | "takeaway";
+  orderType: Order["orderType"];
+  /** Only for deliveries. The charge is worked out here, never taken from the browser. */
+  delivery?: { areaId: string; address: string };
   tableId?: string;
   tableNumber?: string;
   items: CartLine[];
@@ -268,6 +282,16 @@ export async function createOrder(tenant: OrderTenant, input: NewOrderInput): Pr
       await tx.update(tables).set({ status: "occupied", updatedAt: new Date() }).where(eq(tables.id, table.id));
     }
 
+    let area: typeof deliveryAreas.$inferSelect | undefined;
+    if (input.orderType === "delivery") {
+      if (!input.delivery) throw new AppError("Enter the address for the delivery");
+      [area] = await tx
+        .select()
+        .from(deliveryAreas)
+        .where(and(eq(deliveryAreas.id, input.delivery.areaId), eq(deliveryAreas.outletId, outlet.id), eq(deliveryAreas.isActive, true)));
+      if (!area) throw new AppError(`${outlet.name} does not deliver to this area`);
+    }
+
     const [order] = await tx
       .insert(orders)
       .values({
@@ -282,6 +306,9 @@ export async function createOrder(tenant: OrderTenant, input: NewOrderInput): Pr
         orderType: input.orderType,
         tableId: table?.id,
         tableNumber: table?.name ?? (input.orderType === "dine_in" ? input.tableNumber : undefined),
+        deliveryArea: area?.name,
+        deliveryAddress: area && input.delivery!.address,
+        deliveryTaxRate: area ? tenant.taxRate : undefined,
         pricesIncludeTax: tenant.pricesIncludeTax,
         roundsTotal: tenant.roundOff,
         subtotal: "0",
@@ -290,7 +317,17 @@ export async function createOrder(tenant: OrderTenant, input: NewOrderInput): Pr
       })
       .returning();
     await sendItems(tx, tenant, order, input.items, { createdBy: input.openedBy, requestKey: input.requestKey });
-    return recalculateOrder(tx, order.id);
+    if (area) {
+      const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, order.id));
+      const { subtotal } = orderTotals(order, items);
+      if (subtotal < toPaise(area.minOrder)) {
+        throw new AppError(`The smallest order for ${area.name} is ₹${fromPaise(toPaise(area.minOrder))} of food`);
+      }
+      await tx.update(orders).set({ deliveryCharge: fromPaise(deliveryCharge(area, subtotal)) }).where(eq(orders.id, order.id));
+    }
+    const placed = await recalculateOrder(tx, order.id);
+    if (input.source === "online") await notifyOrder(tx, placed);
+    return placed;
   });
 }
 
@@ -325,7 +362,8 @@ export async function advanceItems(
   only: { itemId?: string; ticketId?: string } = {},
 ) {
   return db.transaction(async (tx) => {
-    await lockOrder(tx, actor, orderId);
+    const order = await lockOrder(tx, actor, orderId);
+    if (to === "served" && order.orderType === "delivery") throw new AppError("Finish this order under Deliveries");
     const now = new Date();
     const scope = and(
       eq(orderItems.orderId, orderId),
@@ -518,4 +556,15 @@ export async function getOrdersForCustomer(tenantId: string, customerId: string)
     .where(and(eq(orders.tenantId, tenantId), eq(orders.customerId, customerId)))
     .orderBy(desc(orders.createdAt))
     .limit(100);
+}
+
+/** So someone who is logged in does not type name, phone and address every time. */
+export async function getLastContact(tenantId: string, customerId: string) {
+  const [last] = await db
+    .select({ name: orders.guestName, phone: orders.guestPhone, address: orders.deliveryAddress })
+    .from(orders)
+    .where(and(eq(orders.tenantId, tenantId), eq(orders.customerId, customerId)))
+    .orderBy(sql`${orders.deliveryAddress} IS NULL`, desc(orders.createdAt))
+    .limit(1);
+  return last ?? null;
 }

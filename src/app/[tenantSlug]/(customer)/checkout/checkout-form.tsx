@@ -10,25 +10,32 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { toOrderLines, type CartItem } from "@/lib/cart";
+import type { DeliveryArea } from "@/lib/delivery";
+import { formatCurrency } from "@/lib/format";
+import { fromPaise, toPaise } from "@/lib/money";
 import { newRequestKey } from "@/lib/request-key";
 import { submitWithoutReset } from "@/lib/submit-without-reset";
 
-type CheckoutOutlet = { id: string; name: string; address: string | null; tables: { id: string; name: string }[] };
+type CheckoutOutlet = { id: string; name: string; address: string | null; areas: DeliveryArea[] };
 
 export function CheckoutForm({
   tenantSlug,
-  isLoggedIn,
   tenant,
+  tableName,
+  contact,
   outlets,
 }: {
   tenantSlug: string;
-  isLoggedIn: boolean;
   tenant: PricingRules;
+  /** Set when the guest scanned the code on a table. */
+  tableName?: string;
+  contact: { name: string; phone: string; address: string };
   outlets: CheckoutOutlet[];
 }) {
   const router = useRouter();
-  const [orderType, setOrderType] = useState<"dine_in" | "takeaway">("dine_in");
-  const [outletId, setOutletId] = useState(outlets[0].id);
+  const [wanted, setWanted] = useState<"takeaway" | "delivery">("takeaway");
+  const [outletId, setOutletId] = useState(outlets[0]?.id);
+  const [areaId, setAreaId] = useState("");
   const { items, clearCart } = useCart();
   // Retrying the same cart after a lost connection must not place it twice.
   const attempt = useRef<{ items: CartItem[]; key: string }>(undefined);
@@ -44,7 +51,12 @@ export function CheckoutForm({
     },
     undefined,
   );
-  const tables = outlets.find((o) => o.id === outletId)?.tables ?? [];
+  const areas = outlets.find((o) => o.id === outletId)?.areas ?? [];
+  const orderType = tableName ? "dine_in" : wanted === "delivery" && areas.length > 0 ? "delivery" : "takeaway";
+  const area = orderType === "delivery" ? areas.find((a) => a.id === areaId) : undefined;
+  const food = items.reduce((sum, i) => sum + toPaise(i.price) * i.quantity, 0);
+  const missing = area ? toPaise(area.minOrder) - food : 0;
+  const errors = state?.fieldErrors;
 
   useEffect(() => {
     if (state?.orderId) {
@@ -57,65 +69,105 @@ export function CheckoutForm({
 
   return (
     <form onSubmit={submitWithoutReset(formAction)} className="mx-auto flex max-w-md flex-col gap-4">
-      {!isLoggedIn && (
+      {tableName ? (
         <>
-          <FormField label="Your name" htmlFor="guestName" error={state?.fieldErrors?.guestName}>
-            <Input id="guestName" name="guestName" required />
-          </FormField>
-          <FormField label="Phone number" htmlFor="guestPhone" error={state?.fieldErrors?.guestPhone}>
-            <Input id="guestPhone" name="guestPhone" required placeholder="9876543210" />
-          </FormField>
+          <input type="hidden" name="orderType" value="dine_in" />
+          <p className="text-lg font-semibold text-slate-900">Your order for table {tableName}</p>
+        </>
+      ) : (
+        <>
+          {outlets.length === 1 ? (
+            <input type="hidden" name="outletId" value={outletId} />
+          ) : (
+            <FormField label="Outlet" htmlFor="outletId" error={errors?.outletId}>
+              <Select id="outletId" name="outletId" value={outletId} onChange={(e) => setOutletId(e.target.value)}>
+                {outlets.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {[o.name, o.address].filter(Boolean).join(", ")}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          )}
+          {areas.length > 0 ? (
+            <FormField label="How do you want it?" htmlFor="orderType">
+              <Select id="orderType" name="orderType" value={orderType} onChange={(e) => setWanted(e.target.value as typeof wanted)}>
+                <option value="takeaway">I pick it up</option>
+                <option value="delivery">Bring it to me</option>
+              </Select>
+            </FormField>
+          ) : (
+            <input type="hidden" name="orderType" value="takeaway" />
+          )}
+          <p className="text-sm text-slate-500">
+            {orderType === "takeaway" && "You pick it up at the restaurant. "}
+            Sitting at a table? Scan the QR code on it to order there.
+          </p>
         </>
       )}
-      {outlets.length === 1 ? (
-        <input type="hidden" name="outletId" value={outletId} />
-      ) : (
-        <FormField label="Outlet" htmlFor="outletId" error={state?.fieldErrors?.outletId}>
-          <Select id="outletId" name="outletId" value={outletId} onChange={(e) => setOutletId(e.target.value)}>
-            {outlets.map((o) => (
-              <option key={o.id} value={o.id}>
-                {[o.name, o.address].filter(Boolean).join(", ")}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-      )}
-      <FormField label="Order type" htmlFor="orderType">
-        <Select
-          id="orderType"
-          name="orderType"
-          value={orderType}
-          onChange={(e) => setOrderType(e.target.value as "dine_in" | "takeaway")}
-        >
-          <option value="dine_in">Dine-in</option>
-          <option value="takeaway">Takeaway</option>
-        </Select>
+      <FormField label={tableName ? "Your name (optional)" : "Your name"} htmlFor="guestName" error={errors?.guestName}>
+        <Input id="guestName" name="guestName" required={!tableName} defaultValue={contact.name} autoComplete="name" />
       </FormField>
-      {orderType === "dine_in" &&
-        (tables.length > 0 ? (
-          <FormField label="Table" htmlFor="tableId" error={state?.fieldErrors?.tableId}>
-            <Select key={outletId} id="tableId" name="tableId">
-              {tables.map((table) => (
-                <option key={table.id} value={table.id}>
-                  {table.name}
+      <FormField label={tableName ? "Phone number (optional)" : "Phone number"} htmlFor="guestPhone" error={errors?.guestPhone}>
+        <Input
+          id="guestPhone"
+          name="guestPhone"
+          type="tel"
+          required={!tableName}
+          defaultValue={contact.phone}
+          autoComplete="tel-national"
+          placeholder="9876543210"
+        />
+      </FormField>
+      {orderType === "delivery" && (
+        <>
+          <FormField label="Your area" htmlFor="areaId" error={errors?.areaId}>
+            <Select id="areaId" name="areaId" required value={area?.id ?? ""} onChange={(e) => setAreaId(e.target.value)}>
+              <option value="" disabled>
+                Choose your area
+              </option>
+              {areas.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
                 </option>
               ))}
             </Select>
+            {area && (
+              <p className="mt-1 text-xs text-slate-500">
+                {Number(area.charge) > 0 ? `Delivery ${formatCurrency(area.charge, tenant.currency)}` : "Free delivery"}
+                {area.freeFrom && Number(area.charge) > 0 && `, free from ${formatCurrency(area.freeFrom, tenant.currency)}`}
+                {Number(area.minOrder) > 0 && `. Smallest order ${formatCurrency(area.minOrder, tenant.currency)}`}
+              </p>
+            )}
           </FormField>
-        ) : (
-          <FormField label="Table number (dine-in)" htmlFor="tableNumber" error={state?.fieldErrors?.tableNumber}>
-            <Input id="tableNumber" name="tableNumber" />
+          <FormField label="Full address" htmlFor="address" error={errors?.address}>
+            <Input
+              id="address"
+              name="address"
+              required
+              minLength={5}
+              maxLength={300}
+              defaultValue={contact.address}
+              autoComplete="street-address"
+              placeholder="House, street, landmark"
+            />
           </FormField>
-        ))}
+        </>
+      )}
       <div className="border-t border-slate-200 pt-4">
-        <CartTotals items={items} tenant={tenant} />
+        <CartTotals items={items} tenant={tenant} area={area} />
       </div>
+      {missing > 0 && (
+        <p className="text-sm text-amber-800">
+          Add {formatCurrency(fromPaise(missing), tenant.currency)} more to order a delivery to {area!.name}.
+        </p>
+      )}
       {state?.error && (
         <p role="alert" className="text-sm text-red-600">
           {state.error}
         </p>
       )}
-      <SubmitButton pending={pending} size="lg" className="w-full" disabled={items.length === 0}>
+      <SubmitButton pending={pending} size="lg" className="w-full" disabled={items.length === 0 || missing > 0}>
         Place order
       </SubmitButton>
     </form>

@@ -17,9 +17,11 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
+import { MESSAGE_KINDS } from "@/lib/message-texts";
 import type { TaxLine } from "@/lib/money";
 import { DOCUMENT_KINDS, MODULES, PLATFORM_ROLES } from "@/lib/platform";
 import { STOCK_UNITS, WASTE_REASONS } from "@/lib/stock";
+import { SUPPLIER_PAYMENT_METHODS, SUPPLIER_ROLES } from "@/lib/supplier";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -68,11 +70,14 @@ export const tenants = pgTable("tenants", {
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
-  email: text("email").notNull().unique(),
+  // Empty only for guests who log in with their phone number.
+  email: text("email").unique(),
   passwordHash: text("password_hash"),
   // Must be keyed `name`: the Auth.js Drizzle adapter reads and writes users.name.
   name: text("display_name"),
   phone: text("phone"),
+  // Set when the person proved the number with a code. Such accounts have no email and no password.
+  phoneVerified: timestamp("phone_verified", { withTimezone: true }),
   // Only for people who run the platform. Everyone else's access is entirely
   // determined by rows in `memberships`.
   platformRole: text("platform_role", { enum: PLATFORM_ROLES }),
@@ -89,7 +94,11 @@ export const users = pgTable("users", {
   recoveryCodes: jsonb("recovery_codes").$type<string[]>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [uniqueIndex("users_email_lower_unique").on(sql`lower(${t.email})`)]);
+}, (t) => [
+  uniqueIndex("users_email_lower_unique").on(sql`lower(${t.email})`),
+  uniqueIndex("users_phone_login_unique").on(t.phone).where(sql`${t.phoneVerified} IS NOT NULL`),
+  check("users_reachable", sql`${t.email} IS NOT NULL OR ${t.phoneVerified} IS NOT NULL`),
+]);
 
 // ============ Auth.js core tables (Drizzle adapter contract) ============
 
@@ -146,7 +155,7 @@ export const memberships = pgTable(
       .notNull()
       .references(() => tenants.id, { onDelete: "cascade" }),
     role: text("role", {
-      enum: ["owner", "manager", "cashier", "waiter", "kitchen", "storekeeper", "accountant", "customer"],
+      enum: ["owner", "manager", "cashier", "waiter", "kitchen", "storekeeper", "accountant", "driver", "customer"],
     }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -178,6 +187,11 @@ export const outlets = pgTable(
     billPrefix: text("bill_prefix").notNull(),
     isActive: boolean("is_active").notNull().default(true),
     acceptingOrders: boolean("accepting_orders").notNull().default(true),
+    // Booking a table on the web. The times are local "HH:MM"; the last one is the latest a booking may start.
+    takesBookings: boolean("takes_bookings").notNull().default(false),
+    bookingFrom: text("booking_from").notNull().default("12:00"),
+    bookingTo: text("booking_to").notNull().default("21:30"),
+    bookingMinutes: integer("booking_minutes").notNull().default(90),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -209,7 +223,7 @@ export const invitations = pgTable(
       .notNull()
       .references(() => tenants.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
-    role: text("role", { enum: ["owner", "manager", "cashier", "waiter", "kitchen", "storekeeper", "accountant"] }).notNull(),
+    role: text("role", { enum: ["owner", "manager", "cashier", "waiter", "kitchen", "storekeeper", "accountant", "driver"] }).notNull(),
     outletIds: uuid("outlet_ids").array().notNull(),
     // Only a hash is stored, so a leaked database does not leak working links.
     tokenHash: text("token_hash").notNull().unique(),
@@ -370,6 +384,11 @@ export const tables = pgTable(
     })
       .notNull()
       .default("available"),
+    // The secret in the table's QR code. A new one makes a copied or photographed code useless.
+    qrToken: text("qr_token")
+      .notNull()
+      .unique()
+      .default(sql`replace(gen_random_uuid()::text, '-', '')`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -423,7 +442,7 @@ export const orders = pgTable(
     subtotal: numeric("subtotal", { precision: 10, scale: 2 }).notNull(),
     tax: numeric("tax", { precision: 10, scale: 2 }).notNull(),
     total: numeric("total", { precision: 10, scale: 2 }).notNull(),
-    orderType: text("order_type", { enum: ["dine_in", "takeaway"] })
+    orderType: text("order_type", { enum: ["dine_in", "takeaway", "delivery"] })
       .notNull()
       .default("dine_in"),
     // tableId links to the tables master data; tableNumber stays as a display
@@ -432,12 +451,21 @@ export const orders = pgTable(
     // is later renamed or deleted, and for tenants with no tables configured.
     tableId: uuid("table_id").references(() => tables.id, { onDelete: "set null" }),
     tableNumber: text("table_number"),
+    // Delivery only. Area, charge and tax are copied, so changing an area later never changes an order.
+    deliveryArea: text("delivery_area"),
+    deliveryAddress: text("delivery_address"),
+    deliveryCharge: money("delivery_charge").notNull().default("0"),
+    deliveryTaxRate: rate("delivery_tax_rate").notNull().default("0"),
+    driverId: uuid("driver_id").references(() => users.id, { onDelete: "set null" }),
+    dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("idx_orders_outlet_status").on(t.outletId, t.status),
     index("idx_orders_table").on(t.tableId),
+    index("idx_orders_driver").on(t.driverId, t.status),
     index("idx_orders_tenant_status").on(t.tenantId, t.status),
     index("idx_orders_tenant_created").on(t.tenantId, t.createdAt),
     index("idx_orders_customer").on(t.customerId),
@@ -564,6 +592,7 @@ export const bills = pgTable(
     pricesIncludeTax: boolean("prices_include_tax").notNull(),
     subtotal: money("subtotal").notNull(),
     discount: money("discount").notNull(),
+    deliveryCharge: money("delivery_charge").notNull().default("0"),
     taxable: money("taxable").notNull(),
     tax: money("tax").notNull(),
     roundOff: money("round_off").notNull(),
@@ -627,11 +656,12 @@ export const payments = pgTable(
     orderId: uuid("order_id")
       .notNull()
       .references(() => orders.id, { onDelete: "no action" }),
-    // Both null only for payments recorded before bills and shifts existed.
+    // Both null for payments recorded before bills and shifts existed. Online
+    // payments have no shift either: that money never passes the drawer.
     billId: uuid("bill_id").references(() => bills.id, { onDelete: "no action" }),
     shiftId: uuid("shift_id").references(() => cashShifts.id, { onDelete: "no action" }),
     kind: text("kind", { enum: ["payment", "reversal", "refund"] }).notNull().default("payment"),
-    method: text("method", { enum: ["cash", "upi", "card", "other"] }).notNull(),
+    method: text("method", { enum: ["cash", "upi", "card", "other", "online"] }).notNull(),
     amount: money("amount").notNull(),
     // The part of a refund that was tax, for the tax report.
     taxAmount: money("tax_amount").notNull().default("0"),
@@ -641,6 +671,8 @@ export const payments = pgTable(
     reference: text("reference"),
     reason: text("reason"),
     creditNoteNumber: text("credit_note_number"),
+    // The payment company's own id of an online payment or refund. Unique, so one can never be counted twice.
+    providerId: text("provider_id").unique(),
     receivedBy: uuid("received_by").references(() => users.id, { onDelete: "set null" }),
     requestKey: text("request_key"),
     createdAt: createdAt(),
@@ -651,6 +683,108 @@ export const payments = pgTable(
     index("idx_payments_shift").on(t.shiftId),
     index("idx_payments_outlet_created").on(t.outletId, t.createdAt),
     check("payments_amount_positive", sql`${t.amount} > 0`),
+  ],
+);
+
+// ============ Online ordering ============
+
+/** The restaurant's own Razorpay account. Diners pay straight into it; the secrets are encrypted. */
+export const paymentAccounts = pgTable("payment_accounts", {
+  tenantId: uuid("tenant_id")
+    .primaryKey()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  keyId: text("key_id").notNull(),
+  keySecret: text("key_secret").notNull(),
+  webhookSecret: text("webhook_secret").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * One try to pay an order online. It is counted on the order at most once. Money
+ * that no longer fits, because the order was cancelled or paid in cash
+ * meanwhile, goes back to the guest.
+ */
+export const onlinePayments = pgTable(
+  "online_payments",
+  {
+    id: id(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    outletId: uuid("outlet_id")
+      .notNull()
+      .references(() => outlets.id, { onDelete: "no action" }),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "no action" }),
+    amount: money("amount").notNull(),
+    // Which Razorpay account it went to, in case the restaurant changes accounts.
+    keyId: text("key_id").notNull(),
+    providerOrderId: text("provider_order_id").notNull().unique(),
+    providerPaymentId: text("provider_payment_id").unique(),
+    status: text("status", { enum: ["started", "paid", "returning", "returned"] }).notNull().default("started"),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("idx_online_payments_order").on(t.orderId),
+    index("idx_online_payments_status").on(t.status, t.createdAt),
+  ],
+);
+
+export const deliveryAreas = pgTable(
+  "delivery_areas",
+  {
+    id: id(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    outletId: uuid("outlet_id")
+      .notNull()
+      .references(() => outlets.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    charge: money("charge").notNull().default("0"),
+    minOrder: money("min_order").notNull().default("0"),
+    // From this order value on, delivery costs nothing.
+    freeFrom: money("free_from"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("delivery_areas_outlet_name_unique").on(t.outletId, t.name)],
+);
+
+/** Table bookings and, with status "waiting", the waiting list. */
+export const reservations = pgTable(
+  "reservations",
+  {
+    id: id(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    outletId: uuid("outlet_id")
+      .notNull()
+      .references(() => outlets.id, { onDelete: "cascade" }),
+    tableId: uuid("table_id").references(() => tables.id, { onDelete: "set null" }),
+    customerId: uuid("customer_id").references(() => users.id, { onDelete: "set null" }),
+    source: text("source", { enum: ["online", "staff"] }).notNull(),
+    guestName: text("guest_name").notNull(),
+    guestPhone: text("guest_phone").notNull(),
+    partySize: integer("party_size").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    status: text("status", { enum: ["waiting", "booked", "seated", "finished", "cancelled", "no_show"] }).notNull(),
+    note: text("note"),
+    requestKey: text("request_key"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("reservations_request_unique").on(t.tenantId, t.requestKey),
+    index("idx_reservations_outlet").on(t.outletId, t.startsAt),
+    index("idx_reservations_table").on(t.tableId, t.startsAt),
+    check("reservations_party_positive", sql`${t.partySize} > 0`),
   ],
 );
 
@@ -876,11 +1010,21 @@ export const purchaseOrders = pgTable(
     sentAt: timestamp("sent_at", { withTimezone: true }),
     // Why it was cancelled, or closed before everything arrived.
     closeReason: text("close_reason"),
+    // Only for a supplier who is connected. Set on sending; before that the supplier sees nothing.
+    connectionId: uuid("connection_id").references((): AnyPgColumn => supplierConnections.id, { onDelete: "no action" }),
+    // "changed" waits for the restaurant to agree to what the supplier offered.
+    supplierStatus: text("supplier_status", { enum: ["waiting", "changed", "accepted", "rejected"] }),
+    supplierNote: text("supplier_note"),
+    promisedOn: date("promised_on"),
+    answeredBy: userRef("answered_by"),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
     requestKey: text("request_key"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    index("idx_purchase_orders_connection").on(t.connectionId, t.sentAt),
+    check("purchase_orders_supplier_status", sql`(${t.connectionId} IS NULL) = (${t.supplierStatus} IS NULL)`),
     uniqueIndex("purchase_orders_number_unique").on(t.tenantId, t.number),
     uniqueIndex("purchase_orders_request_unique").on(t.tenantId, t.requestKey),
     index("idx_purchase_orders_outlet_created").on(t.outletId, t.createdAt),
@@ -902,11 +1046,20 @@ export const purchaseOrderLines = pgTable(
     quantity: quantity("quantity").notNull(),
     price: money("price").notNull(),
     receivedQuantity: quantity("received_quantity").notNull().default("0"),
+    // The supplier's own product, when the restaurant linked it to this material.
+    productId: uuid("product_id").references((): AnyPgColumn => supplierProducts.id, { onDelete: "set null" }),
+    // What the supplier offers instead, until the restaurant agrees.
+    offeredQuantity: quantity("offered_quantity"),
+    offeredPrice: money("offered_price"),
+    // What was first asked for, once an offer replaced it.
+    requestedQuantity: quantity("requested_quantity"),
+    requestedPrice: money("requested_price"),
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [
     uniqueIndex("purchase_order_lines_material_unique").on(t.orderId, t.materialId),
-    check("purchase_order_lines_quantity_positive", sql`${t.quantity} > 0`),
+    // 0 once the restaurant agreed that the supplier cannot deliver it.
+    check("purchase_order_lines_quantity_positive", sql`${t.quantity} >= 0`),
   ],
 );
 
@@ -920,6 +1073,8 @@ export const goodsReceipts = pgTable(
     // Empty for buying at the market without a known supplier.
     supplierId: uuid("supplier_id").references(() => suppliers.id, { onDelete: "no action" }),
     purchaseOrderId: uuid("purchase_order_id").references(() => purchaseOrders.id, { onDelete: "no action" }),
+    // The connected supplier's delivery these goods came with.
+    deliveryId: uuid("delivery_id").references((): AnyPgColumn => supplierDeliveries.id, { onDelete: "no action" }),
     number: text("number").notNull(),
     supplierBillNumber: text("supplier_bill_number"),
     note: text("note"),
@@ -937,6 +1092,7 @@ export const goodsReceipts = pgTable(
     index("idx_goods_receipts_outlet_received").on(t.outletId, t.receivedAt),
     index("idx_goods_receipts_supplier").on(t.supplierId),
     index("idx_goods_receipts_order").on(t.purchaseOrderId),
+    uniqueIndex("goods_receipts_delivery_once").on(t.deliveryId).where(sql`${t.reversedAt} IS NULL`),
   ],
 );
 
@@ -962,6 +1118,332 @@ export const goodsReceiptLines = pgTable(
   (t) => [
     index("idx_goods_receipt_lines_receipt").on(t.receiptId),
     index("idx_goods_receipt_lines_material").on(t.materialId),
+  ],
+);
+
+// ============ Supplier network ============
+
+/** A supplier's own company on the platform. It can serve many restaurants, and works without a subscription. */
+export const supplierOrganizations = pgTable("supplier_organizations", {
+  id: id(),
+  name: text("name").notNull(),
+  legalName: text("legal_name"),
+  phone: text("phone"),
+  // Orders and answers are mailed here.
+  email: text("email").notNull(),
+  address: text("address"),
+  // Without a GSTIN no GST is shown and the paper is called "Bill of supply".
+  gstin: text("gstin"),
+  stateCode: text("state_code"),
+  deliveryAreas: jsonb("delivery_areas").$type<string[]>().notNull().default([]),
+  paymentDetails: text("payment_details"),
+  invoicePrefix: text("invoice_prefix").notNull().default("INV"),
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+  suspendReason: text("suspend_reason"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+const organizationId = () =>
+  uuid("organization_id")
+    .notNull()
+    .references(() => supplierOrganizations.id, { onDelete: "cascade" });
+
+export const supplierUsers = pgTable(
+  "supplier_users",
+  {
+    organizationId: organizationId(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role", { enum: SUPPLIER_ROLES }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.userId] }), index("idx_supplier_users_user").on(t.userId)],
+);
+
+export const supplierInvitations = pgTable(
+  "supplier_invitations",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    email: text("email").notNull(),
+    role: text("role", { enum: SUPPLIER_ROLES }).notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: userRef("invited_by"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("idx_supplier_invitations_organization").on(t.organizationId)],
+);
+
+/** Something a supplier sells, in one pack. "Bag" of 25 kg and "Bag" of 50 kg are two products. */
+export const supplierProducts = pgTable(
+  "supplier_products",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    name: text("name").notNull(),
+    code: text("code"),
+    category: text("category"),
+    pack: text("pack").notNull(),
+    // One pack holds this much. Fixed once a restaurant uses the product.
+    size: stock("size").notNull(),
+    unit: text("unit", { enum: STOCK_UNITS }).notNull(),
+    // For one pack, GST included, for restaurants without a price of their own.
+    price: money("price").notNull(),
+    gstRate: rate("gst_rate").notNull().default("0"),
+    hsnCode: text("hsn_code"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("supplier_products_code_unique").on(t.organizationId, sql`lower(${t.code})`),
+    index("idx_supplier_products_organization").on(t.organizationId, t.name),
+    check("supplier_products_size_positive", sql`${t.size} > 0`),
+  ],
+);
+
+/**
+ * Ties one restaurant's supplier entry to that supplier's company. After it
+ * ends no new order can be sent, but open orders and money can still be settled.
+ */
+export const supplierConnections = pgTable(
+  "supplier_connections",
+  {
+    id: id(),
+    tenantId: tenantId(),
+    supplierId: uuid("supplier_id")
+      .notNull()
+      .references(() => suppliers.id, { onDelete: "cascade" }),
+    // Empty until the supplier opens the link and accepts.
+    organizationId: uuid("organization_id").references(() => supplierOrganizations.id, { onDelete: "no action" }),
+    status: text("status", { enum: ["invited", "active", "ended"] }).notNull().default("invited"),
+    tokenHash: text("token_hash").unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    invitedBy: userRef("invited_by"),
+    // Set by the supplier. Empty means no limit; 0 means pay first.
+    creditLimit: money("credit_limit"),
+    paymentDays: integer("payment_days").notNull().default(0),
+    connectedAt: timestamp("connected_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endedBy: text("ended_by", { enum: ["restaurant", "supplier"] }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("supplier_connections_one_open").on(t.supplierId).where(sql`${t.status} <> 'ended'`),
+    uniqueIndex("supplier_connections_one_active").on(t.tenantId, t.organizationId).where(sql`${t.status} = 'active'`),
+    index("idx_supplier_connections_organization").on(t.organizationId),
+    check("supplier_connections_accepted", sql`${t.status} = 'invited' OR ${t.organizationId} IS NOT NULL`),
+  ],
+);
+const connectionId = () =>
+  uuid("connection_id")
+    .notNull()
+    .references(() => supplierConnections.id, { onDelete: "no action" });
+
+/** A price only this restaurant gets. */
+export const supplierPrivatePrices = pgTable(
+  "supplier_private_prices",
+  {
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => supplierConnections.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => supplierProducts.id, { onDelete: "cascade" }),
+    price: money("price").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.productId] })],
+);
+
+/** Which material of the restaurant a supplier's product is, and the pack it is ordered in. */
+export const supplierProductLinks = pgTable(
+  "supplier_product_links",
+  {
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => supplierConnections.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => supplierProducts.id, { onDelete: "cascade" }),
+    materialId: uuid("material_id")
+      .notNull()
+      .references(() => materials.id, { onDelete: "cascade" }),
+    unit: text("unit").notNull(),
+    unitSize: stock("unit_size").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.connectionId, t.productId] }),
+    uniqueIndex("supplier_product_links_material_unique").on(t.connectionId, t.materialId),
+  ],
+);
+
+export const supplierCounters = pgTable(
+  "supplier_counters",
+  {
+    organizationId: organizationId(),
+    kind: text("kind", { enum: ["delivery", "invoice", "credit_note"] }).notNull(),
+    period: text("period").notNull(),
+    lastNumber: integer("last_number").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.kind, t.period] })],
+);
+
+/** One trip with goods for a purchase order. Its paper is the delivery note. */
+export const supplierDeliveries = pgTable(
+  "supplier_deliveries",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    connectionId: connectionId(),
+    purchaseOrderId: uuid("purchase_order_id")
+      .notNull()
+      .references((): AnyPgColumn => purchaseOrders.id, { onDelete: "no action" }),
+    number: text("number").notNull(),
+    status: text("status", { enum: ["packed", "on_the_way", "received", "cancelled"] }).notNull().default("packed"),
+    // The restaurant wrote down goods that came without a delivery note.
+    byRestaurant: boolean("by_restaurant").notNull().default(false),
+    driverName: text("driver_name"),
+    driverPhone: text("driver_phone"),
+    vehicle: text("vehicle"),
+    note: text("note"),
+    cancelReason: text("cancel_reason"),
+    createdBy: userRef("created_by"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    receivedAt: timestamp("received_at", { withTimezone: true }),
+    requestKey: text("request_key"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("supplier_deliveries_number_unique").on(t.organizationId, t.number),
+    uniqueIndex("supplier_deliveries_request_unique").on(t.organizationId, t.requestKey),
+    index("idx_supplier_deliveries_order").on(t.purchaseOrderId),
+    index("idx_supplier_deliveries_connection").on(t.connectionId),
+  ],
+);
+
+export const supplierDeliveryLines = pgTable(
+  "supplier_delivery_lines",
+  {
+    id: id(),
+    deliveryId: uuid("delivery_id")
+      .notNull()
+      .references(() => supplierDeliveries.id, { onDelete: "cascade" }),
+    orderLineId: uuid("order_line_id")
+      .notNull()
+      .references((): AnyPgColumn => purchaseOrderLines.id, { onDelete: "no action" }),
+    // Copied, so the papers never change afterwards.
+    name: text("name").notNull(),
+    unit: text("unit").notNull(),
+    price: money("price").notNull(),
+    quantity: quantity("quantity").notNull(),
+    batch: text("batch"),
+    expiresOn: date("expires_on"),
+    // Filled in when the restaurant receives the goods.
+    acceptedQuantity: quantity("accepted_quantity"),
+    rejectedQuantity: quantity("rejected_quantity"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex("supplier_delivery_lines_order_line_unique").on(t.deliveryId, t.orderLineId),
+    check("supplier_delivery_lines_quantity_positive", sql`${t.quantity} > 0`),
+  ],
+);
+
+/** Invoices and credit notes from a supplier. Never edited or deleted: a credit note corrects an invoice. */
+export const supplierBills = pgTable(
+  "supplier_bills",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    connectionId: connectionId(),
+    deliveryId: uuid("delivery_id")
+      .notNull()
+      .references(() => supplierDeliveries.id, { onDelete: "no action" }),
+    kind: text("kind", { enum: ["invoice", "credit_note"] }).notNull(),
+    // For a credit note, the invoice it corrects.
+    invoiceId: uuid("invoice_id").references((): AnyPgColumn => supplierBills.id, { onDelete: "no action" }),
+    number: text("number").notNull(),
+    issuedOn: date("issued_on").notNull(),
+    // First day it is late is the day after.
+    dueOn: date("due_on"),
+    taxable: money("taxable").notNull(),
+    cgst: money("cgst").notNull().default("0"),
+    sgst: money("sgst").notNull().default("0"),
+    igst: money("igst").notNull().default("0"),
+    total: money("total").notNull(),
+    seller: jsonb("seller").$type<InvoiceParty>().notNull(),
+    buyer: jsonb("buyer").$type<InvoiceParty>().notNull(),
+    note: text("note"),
+    createdBy: userRef("created_by"),
+    requestKey: text("request_key"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("supplier_bills_number_unique").on(t.organizationId, t.kind, t.number),
+    uniqueIndex("supplier_bills_request_unique").on(t.organizationId, t.requestKey),
+    index("idx_supplier_bills_connection").on(t.connectionId, t.createdAt),
+    index("idx_supplier_bills_delivery").on(t.deliveryId),
+    check("supplier_bills_credit_invoice", sql`(${t.kind} = 'credit_note') = (${t.invoiceId} IS NOT NULL)`),
+    check("supplier_bills_total_positive", sql`${t.total} >= 0`),
+  ],
+);
+
+export const supplierBillLines = pgTable(
+  "supplier_bill_lines",
+  {
+    id: id(),
+    billId: uuid("bill_id")
+      .notNull()
+      .references(() => supplierBills.id, { onDelete: "cascade" }),
+    deliveryLineId: uuid("delivery_line_id")
+      .notNull()
+      .references(() => supplierDeliveryLines.id, { onDelete: "no action" }),
+    name: text("name").notNull(),
+    hsnCode: text("hsn_code"),
+    unit: text("unit").notNull(),
+    quantity: quantity("quantity").notNull(),
+    price: money("price").notNull(),
+    gstRate: rate("gst_rate").notNull(),
+    // GST included, like the price.
+    amount: money("amount").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [
+    index("idx_supplier_bill_lines_bill").on(t.billId),
+    index("idx_supplier_bill_lines_delivery_line").on(t.deliveryLineId),
+  ],
+);
+
+/** Money a restaurant paid a connected supplier. A mistake is reversed, never removed. */
+export const supplierPayments = pgTable(
+  "supplier_payments",
+  {
+    id: id(),
+    connectionId: connectionId(),
+    amount: money("amount").notNull(),
+    method: text("method", { enum: SUPPLIER_PAYMENT_METHODS }).notNull(),
+    reference: text("reference"),
+    paidOn: date("paid_on").notNull(),
+    // Written by the restaurant, it counts once the supplier says the money came.
+    status: text("status", { enum: ["waiting", "confirmed", "refused"] }).notNull(),
+    recordedBySide: text("recorded_by_side", { enum: ["restaurant", "supplier"] }).notNull(),
+    recordedBy: userRef("recorded_by"),
+    decidedBy: userRef("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    reversedAt: timestamp("reversed_at", { withTimezone: true }),
+    reversedBy: userRef("reversed_by"),
+    // Why it was refused or reversed.
+    reason: text("reason"),
+    requestKey: text("request_key"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("supplier_payments_request_unique").on(t.connectionId, t.requestKey),
+    index("idx_supplier_payments_connection").on(t.connectionId, t.createdAt),
+    check("supplier_payments_amount_positive", sql`${t.amount} > 0`),
   ],
 );
 
@@ -1337,6 +1819,37 @@ export const emails = pgTable(
   },
   (t) => [index("idx_emails_waiting").on(t.status, t.sendAfter)],
 );
+
+/** SMS and WhatsApp messages wait here, like mail in `emails`. */
+export const messages = pgTable(
+  "messages",
+  {
+    id: id(),
+    // Whose guest it is for; empty for login codes.
+    tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
+    phone: text("phone").notNull(),
+    kind: text("kind", { enum: MESSAGE_KINDS }).notNull(),
+    // The values that go into the approved text. Emptied after sending, because one may be a login code.
+    params: jsonb("params").$type<string[]>().notNull(),
+    onceKey: text("once_key").unique(),
+    status: text("status", { enum: ["waiting", "sent", "failed"] }).notNull().default("waiting"),
+    channel: text("channel", { enum: ["whatsapp", "sms", "test"] }),
+    attempts: integer("attempts").notNull().default(0),
+    sendAfter: timestamp("send_after", { withTimezone: true }).notNull().defaultNow(),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [index("idx_messages_waiting").on(t.status, t.sendAfter)],
+);
+
+/** Codes for logging in by phone. One per number; a new code replaces the old one. */
+export const loginCodes = pgTable("login_codes", {
+  phone: text("phone").primaryKey(),
+  codeHash: text("code_hash").notNull(),
+  tries: integer("tries").notNull().default(0),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
 
 /** Messages from the payment company, so each is handled once and failures can be seen. */
 export const webhookEvents = pgTable("webhook_events", {

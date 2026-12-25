@@ -20,25 +20,27 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const user = session?.user && (await getUser(session.user.id));
   if (!user) redirect("/login?callbackUrl=/account");
   const staffWithoutTwoStep = !!user.platformRole && !user.totpEnabledAt;
-  const settingUp = !user.totpEnabledAt && (setup === "two-step" || staffWithoutTwoStep);
+  // Guests who log in with a phone code have no password to protect or change.
+  const settingUp = !!user.passwordHash && !user.totpEnabledAt && (setup === "two-step" || staffWithoutTwoStep);
   let qr = "";
   let secret = "";
   if (settingUp) {
     ({ secret } = await startTwoStep(user.id));
-    qr = await QRCode.toString(totpUri(secret, user.email, (await getPlatformSettings()).productName), { type: "svg", margin: 0 });
+    qr = await QRCode.toString(totpUri(secret, user.email ?? "", (await getPlatformSettings()).productName), { type: "svg", margin: 0 });
   }
 
   return (
     <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-10">
       <PageHeader
         title="Your account"
-        description={user.email}
+        description={user.email ?? user.phone ?? undefined}
         actions={
           <Link href={user.platformRole && !staffWithoutTwoStep ? "/admin" : "/restaurants"} className="text-sm font-medium text-accent">
             Back
           </Link>
         }
       />
+      {user.passwordHash && (<>
       <Card>
         <CardHeader>
           <CardTitle>Two-step login</CardTitle>
@@ -94,6 +96,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </ActionForm>
         </CardContent>
       </Card>
+      </>)}
       <Card>
         <CardHeader>
           <CardTitle>Lost a device?</CardTitle>

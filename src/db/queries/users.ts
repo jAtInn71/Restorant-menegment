@@ -1,13 +1,15 @@
+import { randomInt } from "node:crypto";
 import bcrypt from "bcryptjs";
-import { and, count, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, count, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { users, userTokens } from "@/db/schema";
+import { loginCodes, users, userTokens } from "@/db/schema";
 import { queueEmail } from "@/db/queries/emails";
+import { queueLoginCode } from "@/db/queries/messages";
 import { getPlatformSettings } from "@/db/queries/platform";
 import type { Tx } from "@/db/tx";
 import { AppError } from "@/lib/errors";
 import { siteUrl } from "@/lib/mail";
-import { hashToken, matchTotp, newRecoveryCodes, newToken, newTotpSecret, seal, unseal } from "@/lib/two-step";
+import { hashLoginCode, hashToken, matchTotp, newRecoveryCodes, newToken, newTotpSecret, sameText, seal, unseal } from "@/lib/two-step";
 
 export type User = typeof users.$inferSelect;
 
@@ -63,12 +65,13 @@ async function newLink(tx: Tx, userId: string, kind: LinkKind) {
   return siteUrl(`${LINKS[kind].path}/${token}`);
 }
 
-export async function sendVerification(user: Pick<User, "id" | "email" | "name">) {
+export async function sendVerification({ email, ...user }: Pick<User, "id" | "email" | "name">) {
+  if (!email) return;
   await db.transaction(async (tx) => {
     const { productName } = await getPlatformSettings(tx);
     const link = await newLink(tx, user.id, "verify_email");
     await queueEmail(tx, {
-      to: user.email,
+      to: email,
       subject: `Confirm your email for ${productName}`,
       body: `Hello ${user.name ?? ""},\n\nOpen this link to confirm your email address:\n${link}\n\nIt works for 2 days. If you did not sign up, ignore this mail.`,
     });
@@ -78,12 +81,13 @@ export async function sendVerification(user: Pick<User, "id" | "email" | "name">
 /** Says nothing about whether the account exists; the caller must not either. */
 export async function sendPasswordReset(email: string) {
   const user = await findUserByEmail(email);
-  if (!user || user.disabledAt) return;
+  if (!user?.email || user.disabledAt) return;
+  const to = user.email;
   await db.transaction(async (tx) => {
     const { productName } = await getPlatformSettings(tx);
     const link = await newLink(tx, user.id, "reset_password");
     await queueEmail(tx, {
-      to: user.email,
+      to,
       subject: `Choose a new password for ${productName}`,
       body: `Hello ${user.name ?? ""},\n\nOpen this link to choose a new password:\n${link}\n\nIt works once, for 1 hour. If you did not ask for this, ignore this mail. Your password stays the same.`,
     });
@@ -126,6 +130,43 @@ export async function resetPassword(token: string, passwordHash: string) {
       .set({ passwordHash, emailVerified: sql`coalesce(${users.emailVerified}, now())`, updatedAt: new Date() })
       .where(eq(users.id, userId));
     await endLogins(tx, userId);
+  });
+}
+
+// ============ Login by phone code ============
+
+const CODE_MINUTES = 10;
+const CODE_TRIES = 5;
+
+/** `place` is what the message calls us: the restaurant's name, or the product's. */
+export async function sendLoginCode(phone: string, place: string) {
+  const code = String(randomInt(1_000_000)).padStart(6, "0");
+  const values = { codeHash: hashLoginCode(phone, code), tries: 0, expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) };
+  await db.transaction(async (tx) => {
+    await tx.insert(loginCodes).values({ phone, ...values }).onConflictDoUpdate({ target: loginCodes.phone, set: values });
+    await queueLoginCode(tx, phone, code, place);
+  });
+}
+
+/**
+ * The guest behind a phone number, if the code is right. A code works once and
+ * for a few tries. Accounts with a password are never opened this way: whoever
+ * takes over a phone number must not get into a restaurant's books.
+ */
+export async function loginWithCode(phone: string, code: string): Promise<User | null> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(loginCodes).where(eq(loginCodes.phone, phone)).for("update");
+    if (!row || row.expiresAt <= new Date() || row.tries >= CODE_TRIES) return null;
+    if (!sameText(row.codeHash, hashLoginCode(phone, code))) {
+      await tx.update(loginCodes).set({ tries: row.tries + 1 }).where(eq(loginCodes.phone, phone));
+      return null;
+    }
+    await tx.delete(loginCodes).where(eq(loginCodes.phone, phone));
+    const isGuest = and(eq(users.phone, phone), isNotNull(users.phoneVerified));
+    const [known] = await tx.select().from(users).where(isGuest);
+    if (known) return known;
+    const [created] = await tx.insert(users).values({ phone, phoneVerified: new Date() }).returning();
+    return created;
   });
 }
 

@@ -1,6 +1,7 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { orders, tables } from "@/db/schema";
+import { orders, outlets, reservations, tables } from "@/db/schema";
+import { logAudit } from "@/db/queries/audit";
 import type { Tx } from "@/db/tx";
 import { AppError } from "@/lib/errors";
 import { OPEN_STATUSES } from "@/lib/order-status";
@@ -25,6 +26,30 @@ export async function getTableById(scope: Scope, tableId: string) {
   if (!isUuid(tableId)) return null;
   const [table] = await db.select().from(tables).where(inScope(scope, tableId)).limit(1);
   return table ?? null;
+}
+
+/** The table whose QR code was scanned, at an outlet that takes online orders. */
+export async function getTableByToken(tenantId: string, token: string | undefined) {
+  if (!token || !/^[0-9a-f]{32}$/.test(token)) return null;
+  const [row] = await db
+    .select({ table: tables, outlet: outlets })
+    .from(tables)
+    .innerJoin(outlets, eq(outlets.id, tables.outletId))
+    .where(and(eq(tables.qrToken, token), eq(tables.tenantId, tenantId), eq(outlets.isActive, true)));
+  return row ?? null;
+}
+
+/** Makes every printed or photographed copy of the old code useless. */
+export async function renewTableCode(actor: Scope & { userId: string }, tableId: string) {
+  await db.transaction(async (tx) => {
+    const [table] = await tx
+      .update(tables)
+      .set({ qrToken: sql`replace(gen_random_uuid()::text, '-', '')`, updatedAt: new Date() })
+      .where(inScope(actor, tableId))
+      .returning();
+    if (!table) throw new AppError("This table was not found");
+    await logAudit(tx, actor, "table.qr", `Made a new QR code for table ${table.name}`);
+  });
 }
 
 export type NewTable = {
@@ -75,6 +100,12 @@ export async function updateTableStatus(
 export async function deleteTable(scope: Scope, tableId: string) {
   await db.transaction(async (tx) => {
     await assertNoOpenOrder(tx, scope, tableId);
+    const [booked] = await tx
+      .select({ id: reservations.id })
+      .from(reservations)
+      .where(and(eq(reservations.tableId, tableId), inArray(reservations.status, ["booked", "seated"]), gt(reservations.endsAt, sql`now()`)))
+      .limit(1);
+    if (booked) throw new AppError("This table is booked. Give those guests another table first");
     await tx.delete(tables).where(inScope(scope, tableId));
   });
 }

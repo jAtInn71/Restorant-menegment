@@ -14,6 +14,9 @@ import {
 } from "@/db/schema";
 import { logAudit } from "@/db/queries/audit";
 import { getMaterialUnits } from "@/db/queries/materials";
+import { getLinkedPrices } from "@/db/queries/supplier-connections";
+import { closeDelivery, getOpenDeliveries, noteUnannounced, reopenDelivery, stopDeliveries } from "@/db/queries/supplier-deliveries";
+import { handToSupplier } from "@/db/queries/supplier-orders";
 import { applyStock, takeBackReceipt, type StockPeriod } from "@/db/queries/stock";
 import { businessDate, financialYear, lockRequest, nextNumber, type Actor, type Tx } from "@/db/tx";
 import { AppError } from "@/lib/errors";
@@ -63,9 +66,10 @@ export async function getSupplier(tenantId: string, supplierId: string) {
   return { supplier, items };
 }
 
-/** Latest price of each material from each supplier, to fill in purchase forms. */
+/** Latest price of each material from each supplier, to fill in purchase forms. A connected supplier's own price comes first. */
 export async function getSupplierPrices(tenantId: string) {
-  return db
+  const linked = await getLinkedPrices(tenantId);
+  const kept = await db
     .select({
       supplierId: supplierMaterials.supplierId,
       materialId: supplierMaterials.materialId,
@@ -76,6 +80,7 @@ export async function getSupplierPrices(tenantId: string) {
     .from(supplierMaterials)
     .innerJoin(suppliers, eq(suppliers.id, supplierMaterials.supplierId))
     .where(eq(suppliers.tenantId, tenantId));
+  return [...linked, ...kept.filter((k) => !linked.some((l) => l.supplierId === k.supplierId && l.materialId === k.materialId))];
 }
 
 export async function saveSupplier(
@@ -246,14 +251,17 @@ export async function approvePurchaseOrder(actor: Actor, orderId: string, limit?
   });
 }
 
+/** A connected supplier gets the order at once; for others this only notes that a person sent it. */
 export async function markPurchaseOrderSent(actor: Actor, orderId: string) {
   return db.transaction(async (tx) => {
     const order = await lockPurchaseOrder(tx, actor, orderId);
     if (order.status !== "approved") throw new AppError("Only an approved order can be sent");
+    const handed = await handToSupplier(tx, order);
     await tx
       .update(purchaseOrders)
-      .set({ status: "sent", sentAt: new Date(), updatedAt: new Date() })
+      .set({ status: "sent", sentAt: new Date(), updatedAt: new Date(), ...handed })
       .where(eq(purchaseOrders.id, orderId));
+    if (handed) await logAudit(tx, actor, "purchase.send", `Sent purchase order ${order.number} to the supplier`);
   });
 }
 
@@ -263,6 +271,7 @@ export async function endPurchaseOrder(actor: Actor, orderId: string, reason: st
     const order = await lockPurchaseOrder(tx, actor, orderId);
     if (order.status === "received" || order.status === "cancelled") throw new AppError("This order is already closed");
     const status = order.status === "partly_received" ? "received" : "cancelled";
+    if (order.connectionId) await stopDeliveries(tx, order, reason);
     await tx
       .update(purchaseOrders)
       .set({ status, closeReason: reason, updatedAt: new Date() })
@@ -280,6 +289,8 @@ export async function endPurchaseOrder(actor: Actor, orderId: string, reason: st
 
 export type ReceiptInput = {
   purchaseOrderId?: string;
+  /** The connected supplier's delivery these goods came with. */
+  deliveryId?: string;
   supplierId?: string;
   supplierBillNumber?: string | null;
   note?: string | null;
@@ -288,7 +299,8 @@ export type ReceiptInput = {
     unit: string;
     quantity: number;
     rejectedQuantity?: number;
-    price: number;
+    /** Left out for a connected supplier: there the agreed price counts. */
+    price?: number;
     batch?: string | null;
     expiresOn?: string | null;
   }[];
@@ -333,28 +345,51 @@ export async function receiveGoods(timeZone: string, actor: Actor, input: Receip
     if (order && !["approved", "sent", "partly_received"].includes(order.status)) {
       throw new AppError(order.status === "draft" ? "Approve the order first" : "This order is already closed");
     }
-    const lines = input.lines.filter((l) => l.quantity > 0 || (l.rejectedQuantity ?? 0) > 0);
-    if (lines.length === 0) throw new AppError("Enter what arrived");
+    const arrived = input.lines.filter((l) => l.quantity > 0 || (l.rejectedQuantity ?? 0) > 0);
+    if (arrived.length === 0) throw new AppError("Enter what arrived");
+    if (new Set(arrived.map((l) => l.materialId)).size !== arrived.length && order) throw new AppError("A material is in the list twice");
+    if (input.deliveryId && !order?.connectionId) throw new AppError("This delivery was not found");
+    if (order?.connectionId && !input.deliveryId) {
+      if (order.supplierStatus === "changed") throw new AppError("Answer the supplier's change first");
+      const [open] = await getOpenDeliveries(tx, order.id);
+      if (open) throw new AppError(`Delivery ${open.number} is still open. Receive the goods with it`);
+    }
 
+    let prices: number[] = [];
     let sizes: string[];
     let supplierId = input.supplierId || null;
     if (order) {
       supplierId = order.supplierId;
       const ordered = await tx.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.orderId, order.id));
-      sizes = lines.map((line) => {
+      const matches = arrived.map((line) => {
         const match = ordered.find((o) => o.materialId === line.materialId && o.unit === line.unit);
         if (!match) throw new AppError("Only materials on this order can be received here");
-        return match.unitSize;
+        return match;
       });
+      sizes = matches.map((m) => m.unitSize);
+      if (order.connectionId) prices = matches.map((m) => Number(m.price));
     } else {
       if (supplierId) await requireSupplier(tx, actor.tenantId, supplierId);
-      sizes = (await findUnits(tx, actor.tenantId, lines)).map((u) => u.unitSize);
+      sizes = (await findUnits(tx, actor.tenantId, arrived)).map((u) => u.unitSize);
     }
+    const lines = arrived.map((line, i) => {
+      const price = prices[i] ?? line.price;
+      if (price === undefined) throw new AppError("Enter a price for every material");
+      return { ...line, price };
+    });
 
     if (lines.some((l, i) => l.quantity > 0 && Math.round(to4(l.quantity) * Number(sizes[i])) === 0)) {
       throw new AppError("A quantity is too small to keep in stock");
     }
     const amounts = lines.map((l) => lineAmount(l.quantity, l.price));
+    let deliveryId: string | undefined;
+    if (order?.connectionId) {
+      deliveryId = input.deliveryId ? await closeDelivery(tx, order, input.deliveryId, lines) : await noteUnannounced(tx, order, lines);
+      // Bringing the goods is an answer too.
+      if (order.supplierStatus === "waiting") {
+        await tx.update(purchaseOrders).set({ supplierStatus: "accepted" }).where(eq(purchaseOrders.id, order.id));
+      }
+    }
     const [receipt] = await tx
       .insert(goodsReceipts)
       .values({
@@ -362,6 +397,7 @@ export async function receiveGoods(timeZone: string, actor: Actor, input: Receip
         outletId: actor.outletId,
         supplierId,
         purchaseOrderId: order?.id,
+        deliveryId,
         number: await documentNumber(tx, actor.outletId, "receipt", timeZone),
         supplierBillNumber: input.supplierBillNumber || null,
         note: input.note || null,
@@ -434,6 +470,7 @@ export async function undoReceipt(actor: Actor, receiptId: string, reason: strin
       .set({ reversedAt: new Date(), reversedBy: actor.userId, reverseReason: reason })
       .where(eq(goodsReceipts.id, receiptId));
     if (order) await refreshPurchaseOrder(tx, order);
+    if (order && receipt.deliveryId) await reopenDelivery(tx, order, receipt.deliveryId, reason);
     await takeBackReceipt(tx, actor, receiptId, reason);
     await logAudit(tx, actor, "purchase.undo", `Undid receipt ${receipt.number} (₹${receipt.total}): ${reason}`);
   });

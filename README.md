@@ -1,6 +1,6 @@
 # Restaurant management
 
-Next.js and Postgres app for restaurants: online menu, table and takeaway orders, kitchen screen, GST bills, payments, cash shifts and day reports, plus materials: stock, suppliers, purchases, recipes with dish cost, waste and stock counts, for several restaurants with several outlets each. Restaurants sign up by themselves, get a trial and pay for a plan; the platform team works under `/admin`. The roadmap is in [docs/PLAN.md](docs/PLAN.md).
+Next.js and Postgres app for restaurants: online menu, table and takeaway orders, kitchen screen, GST bills, payments, cash shifts and day reports, table QR codes, online payment, delivery and table bookings, plus materials: stock, suppliers, purchases, recipes with dish cost, waste and stock counts. Suppliers can join for free and answer orders online. One installation serves several restaurants with several outlets each. Restaurants sign up by themselves, get a trial and pay for a plan; the platform team works under `/admin`. The roadmap is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Getting Started
 
@@ -24,7 +24,7 @@ npm run typecheck
 npm run lint
 ```
 
-Without keys nothing leaves your computer: payments run in test mode and mails appear at [/dev/mail](http://localhost:3000/dev/mail).
+Without keys nothing leaves your computer: payments run in test mode, and mails and phone messages appear at [/dev/mail](http://localhost:3000/dev/mail).
 
 `npm run db:down` stops Postgres; the data stays in the `resm_postgres_data` Docker volume.
 
@@ -41,6 +41,9 @@ Open [http://localhost:3000](http://localhost:3000). `npm run db:seed` prints th
 | Kitchen | Kitchen screen and writing down waste |
 | Store keeper | Stock, suppliers, purchases, waste and stock counts |
 | Accountant | Day reports, stock and purchases of every outlet, read only |
+| Driver | Only the deliveries given to them |
+
+Suppliers have accounts of their own, under `/supplier`. **Owners** of a supplier company manage products, prices, terms and their team; **staff** handle orders, deliveries, invoices and payments.
 
 ## Platform admin
 
@@ -63,6 +66,27 @@ Open `/admin`. You are asked to switch on two-step login first. Keep the recover
 
 Trial, then a paid plan by month or year. An unpaid account is first **overdue** (everything works), then **read-only** (open orders can be finished, nothing new). Paying opens it again at once. Prices and limits are under **Plans**; trial days, extra days, company details and GST are under **Settings**.
 
+## Online ordering
+
+- **Table QR:** print the codes under **Table setup**, on the live website. Codes printed from your own computer lead to `localhost`.
+- **Online payment:** each restaurant connects its own Razorpay account under **Online payment**. That page shows its webhook address, `https://<your domain>/api/webhooks/razorpay/<restaurant id>`. The owner's secrets are stored encrypted with `AUTH_SECRET`: changing that means entering them again.
+- **Delivery:** add areas under **Delivery areas** and invite colleagues with the role Driver.
+- **Bookings:** switch on under **Bookings**, then **Online booking**. The page for guests is `/<restaurant>/book`.
+
+### Messages to phones
+
+The texts are in `src/lib/message-texts.ts`. Register exactly these words: for SMS on a DLT portal and at MSG91, for WhatsApp as templates in Meta's business manager, under the same names. `{1}`, `{2}` are the changing parts: write them as `##VAR1##`, `##VAR2##` at MSG91 and as `{{1}}`, `{{2}}` at Meta. Then fill in:
+
+| Setting | Example |
+| --- | --- |
+| `MSG91_AUTH_KEY` (secret) | from MSG91 |
+| `MSG91_TEMPLATES` | `login_code:65ab…,order_ready:65ac…` |
+| `WHATSAPP_TOKEN` (secret) | from Meta |
+| `WHATSAPP_PHONE_ID` | from Meta |
+| `WHATSAPP_TEMPLATES` | `order_received,order_ready` |
+
+A text that is not listed is not sent. Without `login_code`, logging in by phone is off.
+
 ## How stock works
 
 1. Add materials under **Stock** and enter what is on the shelf today.
@@ -72,6 +96,16 @@ Trial, then a paid plan by month or year. An unpaid account is first **overdue**
 5. Do a **Stock count** regularly. **Stock report** then shows what is missing.
 
 Stock is never typed over: every change is a line in `stock_movements`, which the database refuses to change or delete.
+
+## Ordering online from suppliers
+
+1. Restaurant: open a supplier under **Suppliers** and press **Connect**. Send the link to them; it works once, for 14 days.
+2. Supplier: open the link, make an account, fill in **Company details** and add **Products**. Private prices and the credit limit are under **Restaurants**.
+3. Restaurant: under **Products and prices**, say which of your materials each product is.
+4. Write a purchase order as usual. **Send** now reaches the supplier, who accepts, changes or rejects it.
+5. When goods come, receive them on the purchase order page. That updates stock and the supplier's order.
+
+Invoices, credit notes and payments are on the supplier's **Statement**. The app only records payments between the two; it does not move money.
 
 ## Access rules
 
@@ -99,7 +133,7 @@ First admin, after signing up on the site:
 docker compose -f docker-compose.prod.yml --env-file deploy/live.env run --rm migrate npm run platform:admin -- name@example.com
 ```
 
-In Razorpay, set the webhook to `https://<your domain>/api/webhooks/razorpay`.
+In your own Razorpay account (restaurants paying you), set the webhook to `https://<your domain>/api/webhooks/razorpay`.
 
 **Backups** are made every night at 3:00 and tested by restoring each one. Set `BACKUP_REMOTE_…` as well, or they are lost together with the server. Make one now, list them, go back to one:
 
@@ -117,6 +151,6 @@ sh deploy/restore.sh 2026-12-24_030000
 
 Keep a copy of `deploy/live.env` and `deploy/secrets` in a safe place outside the server. They are not in the backup.
 
-**Watching it:** let an uptime service open `https://<your domain>/api/health` every few minutes. **System health** in the admin area shows errors, mails, jobs and backups.
+**Watching it:** let an uptime service open `https://<your domain>/api/health` every few minutes. **System health** in the admin area shows errors, mails, phone messages, jobs and backups.
 
 **Test environment:** use a second folder or server with its own `live.env`, its own secrets, other domain and Razorpay test keys. On the same server also set other ports, and add `-p resm-test` to every `docker compose` command (`PROJECT=resm-test` before `deploy/restore.sh`).

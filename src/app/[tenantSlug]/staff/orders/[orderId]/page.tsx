@@ -1,4 +1,5 @@
 import Link from "next/link";
+import QRCode from "qrcode";
 import {
   cancelOrderAction,
   discountAction,
@@ -6,6 +7,7 @@ import {
   moveItems,
   paymentAction,
   refundAction,
+  refundOnlineAction,
   removeDiscount,
   reversePaymentAction,
   voidBillAction,
@@ -25,10 +27,12 @@ import { Select } from "@/components/ui/select";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { getBillsForOrder, getPaymentsForOrder } from "@/db/queries/billing";
 import { getTicketsForOrder } from "@/db/queries/kitchen";
+import { getReturnedPayments, guestPaymentMode } from "@/db/queries/guest-payments";
 import { getOpenShift } from "@/db/queries/shifts";
+import { siteUrl } from "@/lib/mail";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { fromPaise, toPaise } from "@/lib/money";
-import { METHOD_LABELS, orderLabel, paymentStatusInfo, shortId } from "@/lib/order-label";
+import { ALL_METHOD_LABELS, METHOD_LABELS, orderLabel, paymentStatusInfo, shortId } from "@/lib/order-label";
 import { can } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
@@ -53,11 +57,13 @@ export default async function StaffOrderPage({
 }) {
   const { tenantSlug, orderId } = await params;
   const { tenant, role, outlet, order, items, bill } = await loadStaffOrder(tenantSlug, orderId);
-  const [payments, allBills, tickets, open] = await Promise.all([
+  const [payments, allBills, tickets, open, payMode, returned] = await Promise.all([
     getPaymentsForOrder(orderId),
     getBillsForOrder(orderId),
     getTicketsForOrder(orderId),
     getOpenShift(outlet.id),
+    guestPaymentMode(tenant.id),
+    getReturnedPayments(orderId),
   ]);
 
   const base = `/${tenantSlug}/staff`;
@@ -66,7 +72,7 @@ export default async function StaffOrderPage({
   const canPay = can(role, "takePayment");
   const canAdjust = can(role, "adjust");
   const isOpen = order.status !== "completed" && order.status !== "cancelled";
-  const editable = isOpen && !bill;
+  const editable = isOpen && !bill && !order.dispatchedAt;
   const waiting = items.some((i) => i.status === "queued");
   const cooking = items.some((i) => i.status === "queued" || i.status === "preparing");
   const ready = items.some((i) => i.status === "ready");
@@ -79,6 +85,11 @@ export default async function StaffOrderPage({
   const refunded = sumOf("refund");
   const due = bill && order.status !== "cancelled" ? toPaise(bill.total) - received : 0;
 
+  const toPay = order.status === "cancelled" ? 0 : toPaise(order.total) - received;
+  // The guest scans it and pays on their own phone.
+  const payCode =
+    canPay && payMode !== "off" && toPay >= 100 ? await QRCode.toString(siteUrl(`/${tenantSlug}/orders/${orderId}`), { type: "svg", margin: 1 }) : null;
+
   return (
     <div className="flex flex-col gap-6">
       {isOpen && <AutoRefresh />}
@@ -90,6 +101,7 @@ export default async function StaffOrderPage({
           formatDateTime(order.createdAt, tenant.timezone),
           order.guestCount && `${order.guestCount} guests`,
           order.guestPhone,
+          order.deliveryAddress && `${order.deliveryAddress} (${order.deliveryArea})`,
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -102,6 +114,12 @@ export default async function StaffOrderPage({
           </>
         }
       />
+      {returned.map((r) => (
+        <p key={r.id} className="rounded-[var(--radius-md)] bg-amber-50 p-3 text-sm text-amber-900">
+          {money(r.amount)} arrived online but was not due any more. {r.status === "returned" ? "It was given back to the guest." : "It is being given back to the guest."}
+          {r.lastError && ` Not done yet: ${r.lastError}`}
+        </p>
+      ))}
       {order.cancelReason && <p className="text-sm text-red-700">Cancelled: {order.cancelReason}</p>}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -125,7 +143,12 @@ export default async function StaffOrderPage({
                   size="sm"
                 />
               )}
-              {ready && (
+              {order.orderType === "delivery" && isOpen && (
+                <Link href={`${base}/deliveries`} className={buttonVariants(ready ? "primary" : "outline", "sm")}>
+                  Deliveries
+                </Link>
+              )}
+              {ready && order.orderType !== "delivery" && (
                 <ActionForm
                   action={moveItems.bind(null, ...target, "served", {})}
                   submit={order.orderType === "takeaway" ? "Handed over" : "Served"}
@@ -211,6 +234,7 @@ export default async function StaffOrderPage({
               {Number(order.discount) > 0 && (
                 <Line label={`Discount (${order.discountReason})`} value={`−${money(order.discount)}`} />
               )}
+              {Number(order.deliveryCharge) > 0 && <Line label="Delivery" value={money(order.deliveryCharge)} />}
               <Line label={order.pricesIncludeTax ? "Tax (included in prices)" : "Tax"} value={money(order.tax)} />
               {Number(order.roundOff) !== 0 && <Line label="Round off" value={money(order.roundOff)} />}
               <Line label="Total" value={money(order.total)} strong />
@@ -295,6 +319,16 @@ export default async function StaffOrderPage({
             </Card>
           )}
 
+          {payCode && (
+            <DetailsPanel label="Guest pays by phone">
+              {/* Made on our own server from our own address. */}
+              <div className="mx-auto w-44" dangerouslySetInnerHTML={{ __html: payCode }} />
+              <p className="mt-2 text-center text-xs text-slate-500">
+                The guest scans this, sees the order and pays {money(fromPaise(toPay))} online. This page then updates by itself.
+              </p>
+            </DetailsPanel>
+          )}
+
           {payments.length > 0 && (
             <Card>
               <CardHeader>
@@ -310,7 +344,7 @@ export default async function StaffOrderPage({
                     <div key={payment.id} className="flex flex-col gap-2 border-b border-slate-100 pb-3 last:border-0">
                       <div className="flex justify-between gap-2">
                         <span className={cn(undone && "text-slate-400 line-through")}>
-                          {label} · {METHOD_LABELS[payment.method]}
+                          {label} · {ALL_METHOD_LABELS[payment.method]}
                         </span>
                         <span>
                           {payment.kind === "payment" ? "" : "−"}
@@ -320,7 +354,7 @@ export default async function StaffOrderPage({
                       <p className="text-xs text-slate-500">
                         {[
                           formatDateTime(payment.createdAt, tenant.timezone),
-                          receivedByName,
+                          payment.method === "online" ? null : receivedByName,
                           payment.reference,
                           payment.reason,
                           payment.creditNoteNumber && `Credit note ${payment.creditNoteNumber}`,
@@ -328,6 +362,24 @@ export default async function StaffOrderPage({
                           .filter(Boolean)
                           .join(" · ")}
                       </p>
+                      {canAdjust && payment.method === "online" && active && bill && (
+                        <DetailsPanel label="Give money back">
+                          <ActionForm
+                            action={refundOnlineAction.bind(null, ...target, payment.id)}
+                            submit="Refund online"
+                            variant="destructive"
+                            size="sm"
+                            confirm="Give this money back to the guest? This cannot be undone."
+                          >
+                            <p className="text-xs text-slate-500">
+                              It goes back the way it was paid and usually arrives within 5 to 7 working days.
+                            </p>
+                            <input type="hidden" name="left" value={fromPaise(left)} />
+                            <Input name="amount" inputMode="decimal" defaultValue={fromPaise(left)} aria-label="Refund amount" required />
+                            <Input name="reason" placeholder="Reason" aria-label="Reason for refund" required />
+                          </ActionForm>
+                        </DetailsPanel>
+                      )}
                       {canAdjust && open && active && payment.shiftId === open.shift.id && left === toPaise(payment.amount) && (
                         <DetailsPanel label="Entered wrongly?">
                           <ActionForm
@@ -343,7 +395,7 @@ export default async function StaffOrderPage({
                           </ActionForm>
                         </DetailsPanel>
                       )}
-                      {canAdjust && open && active && bill && due <= 0 && (
+                      {canAdjust && open && active && payment.method !== "online" && bill && due <= 0 && (
                         <DetailsPanel label="Give money back">
                           <ActionForm
                             action={refundAction.bind(null, ...target, payment.id)}

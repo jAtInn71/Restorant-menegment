@@ -23,3 +23,28 @@ export function addMonths(day: string, months: number, anchor = Number(day.slice
   const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
   return toDay(new Date(Date.UTC(year, month - 1 + months, Math.min(anchor, lastDay))));
 }
+
+/** The moment a clock at the restaurant shows this day and time ("19:30"). */
+export function localTime(day: string, time: string, timeZone: string) {
+  const asUtc = Date.parse(`${day}T${time}:00Z`);
+  const shown = (at: number) => {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+    }).formatToParts(at);
+    const n = (type: string) => Number(parts.find((p) => p.type === type)!.value);
+    return Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"));
+  };
+  // The second round settles days on which the clock changes.
+  const first = asUtc - (shown(asUtc) - asUtc);
+  return new Date(first - (shown(first) - asUtc));
+}
+
+/** "19:30" on the restaurant's clock. */
+export const clockTime = (at: Date, timeZone: string) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);

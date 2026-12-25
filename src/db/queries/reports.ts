@@ -45,7 +45,7 @@ export async function getDailyReport(outletId: string, timeZone: string, day: st
   issued.forEach((b) => addTax(b.taxLines, 1));
   voided.forEach((b) => addTax(b.taxLines, -1));
 
-  const methods = (["cash", "upi", "card", "other"] as const).map((method) => {
+  const methods = (["cash", "upi", "card", "online", "other"] as const).map((method) => {
     const of = (kind: string) => sum(money.filter((p) => p.method === method && p.kind === kind), "amount");
     const received = of("payment") - of("reversal");
     const refunded = of("refund");

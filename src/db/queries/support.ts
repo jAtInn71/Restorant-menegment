@@ -71,6 +71,7 @@ export async function replyToTicket(ticketId: string, author: { userId: string; 
       await tx.select().from(users).where(eq(users.id, ticket.openedBy)),
       await tx.select().from(tenants).where(eq(tenants.id, ticket.tenantId)),
     ];
+    if (!asker.email) return;
     await queueEmail(tx, {
       to: asker.email,
       subject: `Answer to your question #${ticket.number}: ${ticket.subject}`,

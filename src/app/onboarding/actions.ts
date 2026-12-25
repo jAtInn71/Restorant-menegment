@@ -17,10 +17,10 @@ export async function createTenantAction(_prev: FormActionState, formData: FormD
   const parsed = tenantSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: flattenZodErrors(parsed.error) };
   const result = await runAction(async () => {
-    if (!user.verified) throw new AppError("Please confirm your email first");
+    if (!user.verified || !user.email) throw new AppError("Please confirm your email first");
     await requireLimit(`restaurant:${user.id}`, 5, 24 * 60);
     try {
-      await createTenant(parsed.data, user);
+      await createTenant(parsed.data, { id: user.id, email: user.email });
     } catch (err) {
       const cause = err instanceof Error ? (err.cause as { code?: string } | undefined) : undefined;
       if (cause?.code === "23505") throw new AppError("That web address is already taken. Please choose another");

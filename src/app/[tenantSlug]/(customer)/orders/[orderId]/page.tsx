@@ -1,7 +1,10 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getTenantBySlug } from "@/lib/tenant-context";
-import { getOrderById } from "@/db/queries/orders";
+import { PayOnline } from "@/app/[tenantSlug]/(customer)/orders/[orderId]/pay-online";
+import { db } from "@/db";
+import { getReturnedPayments, guestPaymentMode } from "@/db/queries/guest-payments";
+import { getOrderById, getOrderMoney, type Order } from "@/db/queries/orders";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
@@ -11,7 +14,15 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { fromPaise, toPaise } from "@/lib/money";
 import { shortId } from "@/lib/order-label";
 
-const STEPS = ["pending", "preparing", "ready", "completed"] as const;
+/** What the guest sees happen, and how far this order is. */
+function progress(order: Order) {
+  const cooked = ["pending", "preparing", "ready", "completed"].indexOf(order.status);
+  if (order.orderType !== "delivery") return { steps: ["Received", "Preparing", "Ready", "Done"], at: cooked };
+  return {
+    steps: ["Received", "Preparing", "On the way", "Delivered"],
+    at: order.deliveredAt ? 3 : order.dispatchedAt ? 2 : Math.min(cooked, 1),
+  };
+}
 
 export default async function OrderTrackingPage({
   params,
@@ -28,14 +39,30 @@ export default async function OrderTrackingPage({
   const items = result.items.filter((i) => i.status !== "voided");
 
   const isTerminal = order.status === "completed" || order.status === "cancelled";
-  const currentStepIndex = STEPS.indexOf(order.status as (typeof STEPS)[number]);
+  const { steps, at } = progress(order);
+  const [{ received }, returned, mode] = [
+    await getOrderMoney(db, order.id),
+    await getReturnedPayments(order.id),
+    await guestPaymentMode(tenant.id),
+  ];
+  const due = order.status === "cancelled" ? 0 : Math.max(toPaise(order.total) - received, 0);
+  const money = (amount: string) => formatCurrency(amount, tenant.currency);
 
   return (
     <div className="mx-auto flex max-w-lg flex-col gap-6">
       {!isTerminal && <AutoRefresh />}
       <Card>
         <CardHeader className="flex-row items-center justify-between">
-          <CardTitle>Order {shortId(order.id)}</CardTitle>
+          <div>
+            <CardTitle>Order {shortId(order.id)}</CardTitle>
+            <p className="text-sm text-slate-500">
+              {order.orderType === "delivery"
+                ? `Delivery to ${order.deliveryAddress}`
+                : order.orderType === "takeaway"
+                  ? "You pick it up"
+                  : order.tableNumber && `Table ${order.tableNumber}`}
+            </p>
+          </div>
           <StatusBadge status={order.status} />
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -44,17 +71,17 @@ export default async function OrderTrackingPage({
           ) : (
             <div>
               <div className="flex items-center">
-                {STEPS.map((step, i) => (
+                {steps.map((step, i) => (
                   <div key={step} className="contents">
-                    <div className={cn("h-3 w-3 shrink-0 rounded-full", i <= currentStepIndex ? "bg-accent" : "bg-slate-200")} />
-                    {i < STEPS.length - 1 && (
-                      <div className={cn("h-0.5 flex-1", i < currentStepIndex ? "bg-accent" : "bg-slate-200")} />
+                    <div className={cn("h-3 w-3 shrink-0 rounded-full", i <= at ? "bg-accent" : "bg-slate-200")} />
+                    {i < steps.length - 1 && (
+                      <div className={cn("h-0.5 flex-1", i < at ? "bg-accent" : "bg-slate-200")} />
                     )}
                   </div>
                 ))}
               </div>
-              <div className="mt-1 flex justify-between text-xs capitalize text-slate-500">
-                {STEPS.map((step) => (
+              <div className="mt-1 flex justify-between text-xs text-slate-500">
+                {steps.map((step) => (
                   <span key={step}>{step}</span>
                 ))}
               </div>
@@ -76,6 +103,12 @@ export default async function OrderTrackingPage({
             ))}
           </div>
 
+          {Number(order.deliveryCharge) > 0 && (
+            <div className="flex justify-between text-sm text-slate-600">
+              <span>Delivery</span>
+              <span>{money(order.deliveryCharge)}</span>
+            </div>
+          )}
           <div className="flex justify-between border-t border-slate-200 pt-3 text-base font-semibold text-slate-900">
             <span>Total</span>
             <span>{formatCurrency(order.total, tenant.currency)}</span>
@@ -83,10 +116,39 @@ export default async function OrderTrackingPage({
 
           <p className="text-xs text-slate-400">Placed {formatDateTime(order.createdAt, tenant.timezone)}</p>
 
-          {(order.paymentStatus === "pending" || order.paymentStatus === "partial") && order.status !== "cancelled" && (
-            <p className="rounded-[var(--radius-md)] bg-amber-50 p-3 text-sm text-amber-800">
-              Payment pending — please pay at the counter.
+          {returned.map((r) => (
+            <p key={r.id} className="rounded-[var(--radius-md)] bg-blue-50 p-3 text-sm text-blue-900">
+              Your payment of {money(r.amount)} was not needed any more.{" "}
+              {r.status === "returned" ? "We sent it back. It arrives within 5 to 7 working days." : "We are sending it back to you."}
             </p>
+          ))}
+          {order.paymentStatus === "refunded" ? (
+            <p className="rounded-[var(--radius-md)] bg-blue-50 p-3 text-sm text-blue-900">Your money was given back.</p>
+          ) : due > 0 ? (
+            <div className="flex flex-col gap-3 rounded-[var(--radius-md)] bg-amber-50 p-3 text-sm text-amber-900">
+              <p>
+                {received > 0 ? `Still to pay: ${money(fromPaise(due))}. ` : "Not paid yet. "}
+                {mode === "off" || due < 100
+                  ? order.orderType === "delivery"
+                    ? "Please pay the driver."
+                    : "Please pay at the counter."
+                  : order.orderType === "delivery"
+                    ? "Pay now, or pay the driver."
+                    : "Pay now, or pay at the counter."}
+              </p>
+              {mode !== "off" && due >= 100 && (
+                <PayOnline
+                  tenantSlug={tenantSlug}
+                  orderId={order.id}
+                  mode={mode}
+                  amount={money(fromPaise(due))}
+                  name={tenant.name}
+                  phone={order.guestPhone ?? ""}
+                />
+              )}
+            </div>
+          ) : (
+            received > 0 && <p className="rounded-[var(--radius-md)] bg-emerald-50 p-3 text-sm text-emerald-900">Paid. Thank you!</p>
           )}
 
           <Link href={`/${tenantSlug}/orders/${order.id}/bill`} className={buttonVariants("outline", "md")}>

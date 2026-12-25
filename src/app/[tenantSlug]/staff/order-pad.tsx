@@ -7,16 +7,18 @@ import { hasOptions, ItemOptionsDialog, plainItem } from "@/components/menu/item
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import type { MenuItemWithOptions } from "@/db/queries/menu";
 import { addLine, lineKey, setLineQuantity, toOrderLines, type CartItem } from "@/lib/cart";
+import type { DeliveryArea } from "@/lib/delivery";
 import { formatCurrency } from "@/lib/format";
 import { priceLabel } from "@/lib/menu-price";
 import { newRequestKey } from "@/lib/request-key";
 import { cn } from "@/lib/utils";
 
 type Lines = ReturnType<typeof toOrderLines>;
-type Guest = Pick<StaffOrderInput, "guestCount" | "guestName" | "guestPhone">;
+type Guest = Pick<StaffOrderInput, "guestCount" | "guestName" | "guestPhone" | "areaId" | "address">;
 
 /** Pick dishes and send them to the kitchen. `ask` says which guest details a new order needs. */
 export function OrderPad({
@@ -27,11 +29,13 @@ export function OrderPad({
   send,
   orderBase,
   short = [],
+  areas = [],
 }: {
   items: MenuItemWithOptions[];
   categories: { id: string; name: string }[];
   currency: string;
-  ask: "guests" | "takeaway" | null;
+  ask: "guests" | "takeaway" | "delivery" | null;
+  areas?: DeliveryArea[];
   send: (guest: Guest, lines: Lines, requestKey: string) => Promise<SendResult>;
   /** The order's page is `${orderBase}/${orderId}`. */
   orderBase: string;
@@ -46,7 +50,7 @@ export function OrderPad({
   const [category, setCategory] = useState<string>();
   const [search, setSearch] = useState("");
   const [choosing, setChoosing] = useState<MenuItemWithOptions>();
-  const [guest, setGuest] = useState({ count: "2", name: "", phone: "" });
+  const [guest, setGuest] = useState({ count: "2", name: "", phone: "", areaId: areas[0]?.id, address: "" });
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
 
@@ -75,7 +79,9 @@ export function OrderPad({
             ? { guestCount: Number(guest.count) || undefined }
             : ask === "takeaway"
               ? { guestName: guest.name, guestPhone: guest.phone }
-              : {};
+              : ask === "delivery"
+                ? { guestName: guest.name, guestPhone: guest.phone, areaId: guest.areaId, address: guest.address }
+                : {};
         const result = await send(details, toOrderLines(lines), key);
         if (result.orderId) return router.push(`${orderBase}/${result.orderId}`);
         setError(result.error ?? "The order was not sent");
@@ -159,12 +165,12 @@ export function OrderPad({
             />
           </FormField>
         )}
-        {ask === "takeaway" && (
+        {(ask === "takeaway" || ask === "delivery") && (
           <div className="grid grid-cols-2 gap-2">
             <FormField label="Name" htmlFor="guestName">
               <Input id="guestName" value={guest.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} />
             </FormField>
-            <FormField label="Phone (optional)" htmlFor="guestPhone">
+            <FormField label={ask === "delivery" ? "Phone" : "Phone (optional)"} htmlFor="guestPhone">
               <Input
                 id="guestPhone"
                 inputMode="tel"
@@ -173,6 +179,22 @@ export function OrderPad({
               />
             </FormField>
           </div>
+        )}
+        {ask === "delivery" && (
+          <>
+            <FormField label="Area" htmlFor="areaId">
+              <Select id="areaId" value={guest.areaId} onChange={(e) => setGuest({ ...guest, areaId: e.target.value })}>
+                {areas.map((area) => (
+                  <option key={area.id} value={area.id}>
+                    {area.name} ({formatCurrency(area.charge, currency)})
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Address" htmlFor="address">
+              <Input id="address" value={guest.address} onChange={(e) => setGuest({ ...guest, address: e.target.value })} />
+            </FormField>
+          </>
         )}
         {lines.length === 0 ? (
           <p className="text-sm text-slate-500">Tap dishes to add them.</p>

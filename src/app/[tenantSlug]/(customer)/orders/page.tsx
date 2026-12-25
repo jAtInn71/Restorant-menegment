@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTenantContext } from "@/lib/tenant-context";
+import { channelFor } from "@/lib/messaging";
 import { getOrdersForCustomer } from "@/db/queries/orders";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -16,7 +17,7 @@ export default async function CustomerOrdersPage({
   const { tenantSlug } = await params;
   const { tenant, userId } = await getTenantContext(tenantSlug);
   if (!tenant) return null;
-  if (!userId) redirect(`/login?callbackUrl=/${tenantSlug}/orders`);
+  if (!userId) redirect(`${channelFor("login_code") ? "/login/phone" : "/login"}?callbackUrl=/${tenantSlug}/orders`);
 
   const orders = await getOrdersForCustomer(tenant.id, userId);
 

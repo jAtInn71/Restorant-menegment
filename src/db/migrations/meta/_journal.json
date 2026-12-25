@@ -50,6 +50,20 @@
       "when": 1798113323927,
       "tag": "0006_phase3_drop_is_active",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798175576052,
+      "tag": "0007_online_ordering",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798177669922,
+      "tag": "0008_supplier_network",
+      "breakpoints": true
     }
   ]
 }

@@ -27,7 +27,7 @@ it("shows every dashboard link and logout on phones as well as desktops", () => 
 
 it("offers logout to logged-in customers only", () => {
   const render = (isLoggedIn: boolean) =>
-    renderToStaticMarkup(<PublicHeader tenantName="Demo" tenantSlug="demo" isLoggedIn={isLoggedIn} />);
+    renderToStaticMarkup(<PublicHeader tenantName="Demo" tenantSlug="demo" isLoggedIn={isLoggedIn} takesBookings={false} canLogIn={false} />);
   expect(render(true)).toContain("Log out");
   expect(render(false)).not.toContain("Log out");
 });

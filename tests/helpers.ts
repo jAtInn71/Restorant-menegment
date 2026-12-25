@@ -25,7 +25,7 @@ export async function makeUser() {
     .insert(users)
     .values({ email: `${crypto.randomUUID()}@example.test` })
     .returning();
-  return user;
+  return { ...user, email: user.email! };
 }
 
 export async function makeDish(tenantId: string, price = "100.00", values: Partial<typeof menuItems.$inferInsert> = {}) {

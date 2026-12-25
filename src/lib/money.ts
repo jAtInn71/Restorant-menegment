@@ -14,6 +14,8 @@ export const fromPaise = (paise: number) => (paise / 100).toFixed(2);
 export type Totals = {
   subtotal: number;
   discount: number;
+  /** Never discounted; its tax is part of `tax` and `taxLines`. */
+  delivery: number;
   taxable: number;
   tax: number;
   roundOff: number;
@@ -24,7 +26,7 @@ export type Totals = {
 /** Every amount in the result is in paise. `taxRate` is a fraction with up to 4 decimals (0.05 = 5%). */
 export function calculateTotals(
   lines: PricedLine[],
-  opts: { pricesIncludeTax?: boolean; roundOff?: boolean; discount?: Discount } = {},
+  opts: { pricesIncludeTax?: boolean; roundOff?: boolean; discount?: Discount; delivery?: { charge: number | string; taxRate: number | string } } = {},
 ): Totals {
   const groups = new Map<number, number>();
   for (const line of lines) {
@@ -46,11 +48,19 @@ export function calculateTotals(
   // totals means the shares always add up to exactly the discount.
   let seen = 0;
   let shared = 0;
-  const taxLines = rates.map(([basisPoints, amount]) => {
+  const nets = new Map<number, number>();
+  for (const [basisPoints, amount] of rates) {
     seen += amount;
     const upTo = subtotal === 0 ? 0 : Math.round((discount * seen) / subtotal);
-    const net = amount - (upTo - shared);
+    nets.set(basisPoints, amount - (upTo - shared));
     shared = upTo;
+  }
+  const delivery = toPaise(opts.delivery?.charge ?? 0);
+  if (delivery > 0) {
+    const basisPoints = Math.round(Number(opts.delivery!.taxRate) * 10_000);
+    nets.set(basisPoints, (nets.get(basisPoints) ?? 0) + delivery);
+  }
+  const taxLines = [...nets].sort(([a], [b]) => a - b).map(([basisPoints, net]) => {
     // CGST and SGST must be equal, so round one half and double it.
     const half = opts.pricesIncludeTax
       ? Math.round((net * basisPoints) / (10_000 + basisPoints) / 2)
@@ -62,5 +72,5 @@ export function calculateTotals(
   const tax = taxLines.reduce((sum, l) => sum + 2 * l.half, 0);
   const exact = taxable + tax;
   const total = opts.roundOff ? Math.round(exact / 100) * 100 : exact;
-  return { subtotal, discount, taxable, tax, roundOff: total - exact, total, taxLines };
+  return { subtotal, discount, delivery, taxable, tax, roundOff: total - exact, total, taxLines };
 }

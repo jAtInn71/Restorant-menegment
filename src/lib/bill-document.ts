@@ -1,7 +1,7 @@
 import type { bills, orderItems, orders, payments, tenants } from "@/db/schema";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { fromPaise, toPaise } from "@/lib/money";
-import { METHOD_LABELS, orderLabel, shortId } from "@/lib/order-label";
+import { ALL_METHOD_LABELS, orderLabel, shortId } from "@/lib/order-label";
 
 type Row = { label: string; value: string };
 
@@ -63,6 +63,7 @@ export function billDocument(
     rows: [
       { label: bill.pricesIncludeTax ? "Subtotal (tax included)" : "Subtotal", value: money(bill.subtotal) },
       ...(Number(bill.discount) > 0 ? [{ label: "Discount", value: `-${money(bill.discount)}` }] : []),
+      ...(Number(bill.deliveryCharge) > 0 ? [{ label: "Delivery", value: money(bill.deliveryCharge) }] : []),
       { label: "Taxable value", value: money(bill.taxable) },
       ...bill.taxLines.flatMap((t) => {
         const on = `${Number((t.rate * 50).toFixed(3))}% on ${money(t.taxable)}`;
@@ -79,8 +80,8 @@ export function billDocument(
       .filter((p) => p.billId === bill.id && p.kind !== "reversal" && !undone.has(p.id))
       .map((p) =>
         p.kind === "refund"
-          ? { label: `Refund, ${METHOD_LABELS[p.method]} (${p.creditNoteNumber})`, value: `-${money(p.amount)}` }
-          : { label: `Paid by ${METHOD_LABELS[p.method]}`, value: money(p.amount) },
+          ? { label: `Refund, ${ALL_METHOD_LABELS[p.method]} (${p.creditNoteNumber})`, value: `-${money(p.amount)}` }
+          : { label: p.method === "online" ? "Paid online" : `Paid by ${ALL_METHOD_LABELS[p.method]}`, value: money(p.amount) },
       ),
     footer: seller.footer || "Thank you, visit again!",
     fileName: `bill-${bill.billNumber.replaceAll("/", "-")}.pdf`,
@@ -106,6 +107,7 @@ export function orderSummary(order: Order, items: (typeof orderItems.$inferSelec
     rows: [
       { label: "Subtotal", value: money(order.subtotal) },
       ...(Number(order.discount) > 0 ? [{ label: "Discount", value: `-${money(order.discount)}` }] : []),
+      ...(Number(order.deliveryCharge) > 0 ? [{ label: "Delivery", value: money(order.deliveryCharge) }] : []),
       { label: order.pricesIncludeTax ? "Tax (included in prices)" : "Tax", value: money(order.tax) },
       ...(Number(order.roundOff) !== 0 ? [{ label: "Round off", value: money(order.roundOff) }] : []),
     ],

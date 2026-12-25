@@ -6,7 +6,7 @@ import { DataTable } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { deleteTableAction } from "@/app/[tenantSlug]/owner/tables/actions";
+import { deleteTableAction, renewCodeAction } from "@/app/[tenantSlug]/owner/tables/actions";
 import { ActionForm } from "@/components/ui/action-form";
 
 const STATUS_BADGE: Record<string, string> = {
@@ -32,9 +32,16 @@ export default async function OwnerTablesPage({
         title="Table setup"
         description={outlet.name}
         actions={
-          <Link href={`/${tenantSlug}/owner/tables/new`} className={buttonVariants("primary", "sm")}>
-            Add table
-          </Link>
+          <>
+            {tables.length > 0 && (
+              <Link href={`/${tenantSlug}/owner/tables/codes`} className={buttonVariants("outline", "sm")}>
+                Print QR codes
+              </Link>
+            )}
+            <Link href={`/${tenantSlug}/owner/tables/new`} className={buttonVariants("primary", "sm")}>
+              Add table
+            </Link>
+          </>
         }
       />
 
@@ -61,6 +68,13 @@ export default async function OwnerTablesPage({
                   <Link href={`/${tenantSlug}/owner/tables/${table.id}/edit`} className={buttonVariants("outline", "sm")}>
                     Edit
                   </Link>
+                  <ActionForm
+                    action={renewCodeAction.bind(null, tenantSlug, outlet.id, table.id)}
+                    submit="New QR code"
+                    variant="outline"
+                    size="sm"
+                    confirm={`Make a new QR code for table ${table.name}? The printed one stops working.`}
+                  />
                   <ActionForm
                     action={deleteTableAction.bind(null, tenantSlug, outlet.id, table.id)}
                     submit="Delete"

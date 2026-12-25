@@ -6,14 +6,14 @@ import bcrypt from "bcryptjs";
 import { db } from "@/db";
 import { users, accounts, sessions, verificationTokens } from "@/db/schema";
 import { clearLimit, withinLimit } from "@/db/queries/rate-limit";
-import { checkTwoStep, findUserByEmail, getUser } from "@/db/queries/users";
-import { loginSchema } from "@/lib/validation";
+import { checkTwoStep, findUserByEmail, getUser, loginWithCode } from "@/db/queries/users";
+import { loginSchema, phoneLoginSchema } from "@/lib/validation";
 import { authConfig, type LoginFacts } from "@/lib/auth.config";
 import { clientIp } from "@/lib/client-ip";
 
 declare module "next-auth" {
   interface Session {
-    user: { id: string; email: string } & LoginFacts & DefaultSession["user"];
+    user: { id: string } & LoginFacts & DefaultSession["user"];
   }
 }
 
@@ -90,6 +90,21 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
         await clearLimit(pair);
         return { id: user.id, email: user.email, name: user.name };
+      },
+    }),
+    Credentials({
+      id: "phone",
+      credentials: { phone: {}, code: {} },
+      authorize: async (raw, request) => {
+        const parsed = phoneLoginSchema.safeParse(raw);
+        if (!parsed.success) return null;
+        const { phone, code } = parsed.data;
+        // Next to the few tries each code allows, so that nobody guesses along many numbers.
+        if (!(await withinLimit(`phone-login:${clientIp(request.headers)}`, 60, 15))) throw new LoginError("too_many");
+        const user = await loginWithCode(phone, code);
+        if (!user) return null;
+        if (user.disabledAt) throw new LoginError("disabled");
+        return { id: user.id, name: user.name };
       },
     }),
   ],

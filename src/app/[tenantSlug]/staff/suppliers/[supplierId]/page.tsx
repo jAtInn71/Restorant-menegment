@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { PurchaseOrderTable, ReceiptTable } from "@/app/[tenantSlug]/staff/purchases/purchase-tables";
 import { saveSupplierAction } from "@/app/[tenantSlug]/staff/stock-actions";
+import { ConnectionCard } from "@/app/[tenantSlug]/staff/suppliers/[supplierId]/connection-card";
 import { SupplierFields } from "@/app/[tenantSlug]/staff/suppliers/supplier-fields";
 import { ActionForm } from "@/components/ui/action-form";
 import { Card, CardContent } from "@/components/ui/card";
@@ -58,6 +59,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ tenan
           )}
         </CardContent>
       </Card>
+      <ConnectionCard tenantSlug={tenantSlug} outletId={outlet.id} role={role} supplier={supplier} />
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-semibold text-slate-900">Latest orders at {outlet.name}</h2>
         <PurchaseOrderTable rows={orders} {...tables} />

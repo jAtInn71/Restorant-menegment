@@ -6,7 +6,7 @@ import type { Tx } from "@/db/tx";
 /** Written in the same transaction as the change, so neither can exist without the other. */
 export async function logAudit(
   tx: Tx,
-  actor: { tenantId: string; outletId?: string | null; userId: string },
+  actor: { tenantId: string; outletId?: string | null; userId: string | null },
   action: string,
   summary: string,
   orderId?: string,

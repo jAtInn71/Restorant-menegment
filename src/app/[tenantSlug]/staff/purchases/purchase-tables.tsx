@@ -4,6 +4,7 @@ import { DataTable } from "@/components/ui/data-table";
 import type { getPurchaseOrders, getReceipts } from "@/db/queries/purchases";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { PURCHASE_STATUS } from "@/lib/purchase-status";
+import { networkStatus } from "@/lib/supplier";
 
 type Shared = { base: string; currency: string; timeZone: string };
 
@@ -33,9 +34,10 @@ export function PurchaseOrderTable({
         { header: "Total", cell: (r) => formatCurrency(r.order.total, currency) },
         {
           header: "Status",
-          cell: ({ order }) => (
-            <Badge className={PURCHASE_STATUS[order.status].className}>{PURCHASE_STATUS[order.status].label}</Badge>
-          ),
+          cell: ({ order }) => {
+            const status = networkStatus(order, "restaurant") ?? PURCHASE_STATUS[order.status];
+            return <Badge className={status.className}>{status.label}</Badge>;
+          },
         },
       ]}
     />

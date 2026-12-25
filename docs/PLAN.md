@@ -1,6 +1,6 @@
 # Restaurant management platform: product plan
 
-Status, 24 December 2026: **Phases 0, 1, 2 and 3 are built.** Phase 3 still needs your accounts and decisions before real customers can pay (see section 12). Phase 4 (online ordering) is next. Section 1 describes the app before Phase 0.
+Status, 25 December 2026: **Phases 0 to 5 are built.** Phases 3 to 5 still need your accounts and decisions before real customers can use them (see section 12). Phase 6 (growth, one item at a time) is next. Section 1 describes the app before Phase 0.
 
 **Goal:** a platform you sell to restaurants (B2B). Each restaurant runs its whole business on it: orders, kitchen, billing, staff and materials. You run the platform as admin.
 
@@ -494,13 +494,58 @@ Not tested, because it needs those accounts: a real Razorpay payment or refund, 
 
 Not built yet, still wanted from sections 5, 8 and 10: PostgreSQL row-level security as a second lock (tests check the separation of restaurants), two-step login as a duty for owners, coupons, paid add-ons, creating a restaurant for a customer, data export, FSSAI expiry reminder, message templates, shared master lists, demo account, Excel import, resellers.
 
-### Phase 4: Online ordering (medium)
+### Phase 4: Online ordering (medium) – built, needs accounts before launch
 Razorpay for diners, table QR, messages, delivery, reservations and customer login by phone code.
 **Done when:** a guest scans, orders and pays, and a repeated payment message never creates a second payment.
 
-### Phase 5: Supplier network (large)
+**Built.** Run in the browser: scan a table code, order, pay in test mode, refund a part; log in by phone code; order a delivery, give it to a driver, deliver it; book a table.
+
+How it works:
+- **Table QR.** Each table has its own secret code. Only somebody who scanned it can order for that table; before, a guest could pick any table from a list. The phone remembers the table for 4 hours. A new code makes the old print useless.
+- **Online payment.** Each restaurant connects its own Razorpay account and gets the money directly. The browser and Razorpay's messages are only hints: the app always asks Razorpay what was paid, and counts each payment once.
+- Money that is not due any more (order cancelled, or paid at the counter meanwhile) goes back to the guest by itself.
+- Online money belongs to no cash shift. It can only be given back online, with a credit note.
+- **Delivery.** Areas with a charge, a smallest order and a free amount. Drivers are a new role and see only their own deliveries. Cash they collect is entered by the cashier.
+- **Messages.** By WhatsApp or SMS, otherwise by mail to guests with an account.
+- **Bookings.** The smallest free table that fits; otherwise the waiting list, which moves up by itself when somebody cancels.
+- **Phone login** is for guests only. It never opens an account that has a password.
+
+Needed before launch:
+1. A Razorpay account for each restaurant (Setup, Online payment, explains the steps).
+2. An SMS company (built for MSG91) and DLT registration of the sender and every text.
+3. For WhatsApp: a Meta business account and approval of every text.
+4. A CA to check the GST rate on the delivery charge. The app uses the restaurant's own rate.
+
+Not tested, because it needs those accounts: a real Razorpay payment or refund by a guest, and sending a real SMS or WhatsApp message. The login code by WhatsApp and MSG91's error answers are written from documentation only, so try them first; SMS is used for login codes when it is set up.
+
+Not built: Swiggy and Zomato, live position of the driver, bookings past midnight, a deposit for bookings, joining tables for large groups (staff choose a table by hand).
+
+### Phase 5: Supplier network (large) – built, needs real mail before launch
 Section 8, part 2.
 **Done when:** a supplier receives an order, accepts it with a change, and the delivery updates restaurant stock.
+
+**Built.** Run in the browser with a restaurant login and a supplier login: connect, set a private price and a credit limit, order 10 bags, the supplier offers 8 at a higher price, the restaurant agrees, delivery note, GST invoice, 7 bags accepted and 1 torn bag rejected (stock +175 kg), credit note, payment reported and confirmed. Also a rejected order, written again.
+
+How it works:
+- **Connecting.** The restaurant makes a link on the supplier's page and sends it. It works once, for 14 days. An account is free for suppliers. One company can serve many restaurants, and each sees only its own orders and prices.
+- **Not connected?** Purchase orders are printed or sent by hand, as before.
+- **Products.** The restaurant says which of its materials each product is. Orders then fill in the pack and the agreed price.
+- **Answers.** Accept, change or reject. A change counts only after the restaurant agrees. If it makes the order more expensive, the same approval limits apply as for a new order.
+- **Deliveries.** Goods are received against the delivery note, at the agreed price. Undoing a receipt opens the delivery again.
+- **Invoices.** Made from the delivery note, with GST. Goods that were not accepted are given back with a credit note; an invoice never changes.
+- **Credit limit.** Counts what is owed plus what is agreed but not invoiced. The supplier is warned and may accept anyway.
+- **Payments.** No money moves through the app. The restaurant writes down what it paid, and it counts after the supplier confirms it.
+- **Ending a connection** stops new orders only. Open orders and the account can be finished, and connecting again continues the old account.
+- The platform can switch off a supplier company (Admin, Suppliers).
+
+Needed before launch:
+1. Real mail (Resend, see Phase 3). Without it suppliers get no mail about new orders and must look in the app.
+2. A CA to check the supplier's invoice and credit note, the GST split, and whether e-invoices or e-way bills are needed.
+3. Terms for suppliers, from a lawyer.
+
+Not tested: sending real mail.
+
+Not built: compare quotes, group buying, ratings, platform commission, paying suppliers through the app, messages to suppliers by WhatsApp or SMS, returning goods after they were accepted, product import from Excel, a public list of suppliers.
 
 ### Phase 6: Growth (add one at a time)
 Loyalty, central kitchen, attendance and salary, Swiggy and Zomato, offline mode, accounting export, API, more languages.

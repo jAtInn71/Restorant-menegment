@@ -107,12 +107,17 @@ export async function receiveGoodsAction(
   slug: string,
   outletId: string,
   purchaseOrderId: string | null,
+  deliveryId: string | null,
   _: Prev,
   form: FormData,
 ) {
   let id = "";
   const result = await submit(slug, "manageStock", outletId, receiptSchema, form, async ({ tenant, actor }, data) => {
-    const receipt = await receiveGoods(tenant.timezone, actor, { ...data, purchaseOrderId: purchaseOrderId ?? undefined });
+    const receipt = await receiveGoods(tenant.timezone, actor, {
+      ...data,
+      purchaseOrderId: purchaseOrderId ?? undefined,
+      deliveryId: deliveryId ?? undefined,
+    });
     id = receipt.id;
   });
   if (result?.ok) redirect(`/${slug}/staff/purchases/receipts/${id}`);

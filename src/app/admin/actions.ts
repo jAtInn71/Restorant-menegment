@@ -15,6 +15,7 @@ import {
 } from "@/db/queries/admin";
 import { clearError, settleWebhookProblem } from "@/db/queries/health";
 import { logPlatform } from "@/db/queries/platform";
+import { setOrganizationSuspended } from "@/db/queries/supplier-organizations";
 import { closeTicket, replyToTicket } from "@/db/queries/support";
 import { getUser, sendPasswordReset } from "@/db/queries/users";
 import { db } from "@/db";
@@ -27,6 +28,7 @@ import {
   planSchema,
   platformRoleSchema,
   platformSettingsSchema,
+  reasonFormSchema,
   replySchema,
 } from "@/lib/validation";
 
@@ -63,6 +65,7 @@ export const sendResetAction = async (userId: string) =>
   change("support", [userId], async (me) => {
     const user = await getUser(userId);
     if (!user || user.disabledAt) throw new AppError("This account is switched off");
+    if (!user.email) throw new AppError("This guest logs in with a phone code and has no password");
     await sendPasswordReset(user.email);
     await noteResetSent(me, userId);
   });
@@ -73,3 +76,8 @@ export const settleProblemAction = async (eventId: string) =>
     await settleWebhookProblem(String(eventId));
     await logPlatform(db, { userId: me, action: "payment.settled", summary: `Marked the payment message ${eventId} as solved by hand` });
   });
+
+export const suspendSupplierAction = async (organizationId: string, _prev: FormActionState, formData: FormData) =>
+  changeWith("manage", [organizationId], reasonFormSchema, all(formData), (me, { reason }) => setOrganizationSuspended(me, organizationId, reason));
+export const resumeSupplierAction = async (organizationId: string) =>
+  change("manage", [organizationId], (me) => setOrganizationSuspended(me, organizationId, null));

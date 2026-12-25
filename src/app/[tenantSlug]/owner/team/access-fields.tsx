@@ -13,6 +13,7 @@ const ROLE_HELP: Record<StaffRole, string> = {
   kitchen: "Kitchen screen, and writes down wasted food.",
   storekeeper: "Materials, suppliers, purchases, waste and stock counts. A manager approves orders and counts.",
   accountant: "Day, stock and purchase reports for every outlet. Cannot change anything.",
+  driver: "Sees only the deliveries given to them, with address and phone number.",
 };
 
 export function AccessFields({

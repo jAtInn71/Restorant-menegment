@@ -34,6 +34,7 @@ export async function searchUsers(opts: { q?: string; staffOnly?: boolean; page:
         id: users.id,
         name: users.name,
         email: users.email,
+        phone: users.phone,
         platformRole: users.platformRole,
         verified: sql<boolean>`${users.emailVerified} IS NOT NULL`,
         twoStep: sql<boolean>`${users.totpEnabledAt} IS NOT NULL`,

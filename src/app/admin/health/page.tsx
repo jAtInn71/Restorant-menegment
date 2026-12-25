@@ -3,6 +3,8 @@ import { clearErrorAction, settleProblemAction } from "@/app/admin/actions";
 import { ActionForm } from "@/components/ui/action-form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
+import { getMessageHealth } from "@/db/queries/messages";
+import { messagingConfigured } from "@/lib/messaging";
 import { getErrors, getJobs, getMailHealth, getWebhookProblems } from "@/db/queries/health";
 import { formatDateTime } from "@/lib/format";
 import { mailMode } from "@/lib/mail";
@@ -11,8 +13,8 @@ import { platformCan } from "@/lib/platform";
 import { requirePlatform } from "@/lib/platform-context";
 
 /** Minutes after which something must have gone wrong. */
-const LATE: Record<string, number> = { mail: 10, billing: 40, "clean-up": 50 * 60, backup: 27 * 60 };
-const WHAT: Record<string, string> = { mail: "Sending mail", billing: "Invoices and reminders", "clean-up": "Clean-up", backup: "Backup" };
+const LATE: Record<string, number> = { mail: 10, messages: 10, "guest-payments": 20, billing: 40, "clean-up": 50 * 60, backup: 27 * 60 };
+const WHAT: Record<string, string> = { mail: "Sending mail", messages: "Sending phone messages", "guest-payments": "Checking guests' online payments", billing: "Invoices and reminders", "clean-up": "Clean-up", backup: "Backup" };
 
 const Line = ({ ok, children }: { ok: boolean; children: ReactNode }) => (
   <li className="flex gap-2">
@@ -23,7 +25,7 @@ const Line = ({ ok, children }: { ok: boolean; children: ReactNode }) => (
 
 export default async function HealthPage() {
   const { role } = await requirePlatform("view");
-  const [jobs, errors, mail, problems] = await Promise.all([getJobs(), getErrors(), getMailHealth(), getWebhookProblems()]);
+  const [jobs, errors, mail, problems, texts] = await Promise.all([getJobs(), getErrors(), getMailHealth(), getWebhookProblems(), getMessageHealth()]);
   const pay = paymentMode();
   const post = mailMode();
   const live = process.env.NODE_ENV === "production";
@@ -45,6 +47,11 @@ export default async function HealthPage() {
             <Line ok={post !== "off" && mail.failed === 0}>
               Mail: {post === "send" ? "sending" : post === "dev" ? "test mailbox, nothing is sent" : "not set up. Nobody gets links or invoices"}.{" "}
               {mail.waiting} waiting, {mail.failed} failed
+            </Line>
+            <Line ok={texts.failed === 0}>
+              Phone messages:{" "}
+              {messagingConfigured() ? "sending" : live ? "not set up. Guests get mail if they have an account, and cannot log in by phone" : "test mode, nothing is sent"}.{" "}
+              {texts.waiting} waiting, {texts.failed} failed in 7 days
             </Line>
             {Object.entries(LATE).map(([name, minutes]) => {
               const job = jobs.find((j) => j.name === name);

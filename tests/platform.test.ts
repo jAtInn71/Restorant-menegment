@@ -520,7 +520,10 @@ describe("payments from Razorpay", () => {
 });
 
 describe("logging in", () => {
-  const person = async () => createUser({ email: `${crypto.randomUUID()}@example.test`, passwordHash: await hashPassword("old password here") });
+  const person = async () => {
+    const email = `${crypto.randomUUID()}@example.test`;
+    return { ...(await createUser({ email, passwordHash: await hashPassword("old password here") })), email };
+  };
   const linkIn = (body: string) => /\/(?:reset-password|verify-email)\/(\S+)/.exec(body)![1];
 
   it("knows the published two-step codes and uses each once", async () => {

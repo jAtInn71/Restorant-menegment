@@ -9,7 +9,7 @@ import { businessDate } from "@/db/tx";
 import { isDay } from "@/lib/day";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { fromPaise, toPaise } from "@/lib/money";
-import { METHOD_LABELS } from "@/lib/order-label";
+import { ALL_METHOD_LABELS } from "@/lib/order-label";
 import { requirePermission } from "@/lib/tenant-context";
 import { cn } from "@/lib/utils";
 
@@ -90,7 +90,7 @@ export default async function DayReportPage({
                 rowKey={(m) => m.method}
                 rows={report.methods}
                 columns={[
-                  { header: "By", cell: (m) => METHOD_LABELS[m.method] },
+                  { header: "By", cell: (m) => ALL_METHOD_LABELS[m.method] },
                   { header: "Received", cell: (m) => money(m.received) },
                   { header: "Refunded", cell: (m) => money(m.refunded) },
                   { header: "Net", cell: (m) => money(m.net) },

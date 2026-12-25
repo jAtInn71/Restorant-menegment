@@ -7,7 +7,9 @@ import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { getDeliveryAreas } from "@/db/queries/deliveries";
 import { getOpenOrders } from "@/db/queries/orders";
+import { getExpected } from "@/db/queries/reservations";
 import { getTables } from "@/db/queries/tables";
 import { formatCurrency, timeElapsed } from "@/lib/format";
 import { orderLabel, paymentStatusInfo, shortId } from "@/lib/order-label";
@@ -24,7 +26,13 @@ const TABLE_COLORS = {
 export default async function FloorPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params;
   const { tenant, outlet } = await requirePermission(tenantSlug, "takeOrders");
-  const [tables, open] = await Promise.all([getTables(tenant.id, outlet.id), getOpenOrders(outlet.id)]);
+  const [tables, open, areas, expected] = await Promise.all([
+    getTables(tenant.id, outlet.id),
+    getOpenOrders(outlet.id),
+    getDeliveryAreas(outlet.id, { onlyActive: true }),
+    getExpected(outlet.id, tenant.timezone),
+  ]);
+  const delivers = areas.length > 0;
   const base = `/${tenantSlug}/staff`;
   const elsewhere = open.filter((o) => !tables.some((t) => t.id === o.order.tableId));
 
@@ -41,6 +49,7 @@ export default async function FloorPage({ params }: { params: Promise<{ tenantSl
       <span className="flex flex-wrap items-center gap-1">
         <StatusBadge status={order.status} />
         {readyCount > 0 && <Badge className="bg-emerald-600 text-white">{readyCount} to serve</Badge>}
+        {order.dispatchedAt && <Badge className="bg-blue-100 text-blue-800">{order.deliveredAt ? "Delivered" : "On the way"}</Badge>}
         {hasBill && (
           <Badge className={paymentStatusInfo(order.paymentStatus).color}>
             {order.paymentStatus === "pending" ? "Bill made" : paymentStatusInfo(order.paymentStatus).text}
@@ -59,9 +68,16 @@ export default async function FloorPage({ params }: { params: Promise<{ tenantSl
         title="Tables & orders"
         description={outlet.name}
         actions={
-          <Link href={`${base}/new`} className={buttonVariants("primary", "md")}>
-            New takeaway
-          </Link>
+          <>
+            {delivers && (
+              <Link href={`${base}/new?type=delivery`} className={buttonVariants("outline", "md")}>
+                New delivery
+              </Link>
+            )}
+            <Link href={`${base}/new`} className={buttonVariants("primary", "md")}>
+              New takeaway
+            </Link>
+          </>
         }
       />
 
@@ -85,6 +101,13 @@ export default async function FloorPage({ params }: { params: Promise<{ tenantSl
                     {status} · seats {table.capacity}
                   </span>
                 </div>
+                {expected
+                  .filter((b) => b.tableId === table.id)
+                  .map((b) => (
+                    <Link key={b.id} href={`${base}/bookings`} className="text-sm font-medium text-amber-900 underline">
+                      Booked {b.time}: {b.guestName}, {b.partySize} people
+                    </Link>
+                  ))}
                 {orders.map((o) => orderRow(o))}
                 <div className="mt-auto flex flex-wrap items-center gap-2">
                   {!orders.some((o) => o.order.source === "staff") && (

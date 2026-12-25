@@ -5,6 +5,7 @@ type OrderPlace = Pick<typeof orders.$inferSelect, "orderType" | "tableNumber" |
 /** What staff call an order: its table, or the guest for takeaway. */
 export function orderLabel(order: OrderPlace) {
   if (order.orderType === "dine_in") return order.tableNumber ? `Table ${order.tableNumber}` : "Dine-in";
+  if (order.orderType === "delivery") return order.guestName ? `Delivery · ${order.guestName}` : "Delivery";
   return order.guestName ? `Takeaway · ${order.guestName}` : "Takeaway";
 }
 
@@ -20,3 +21,4 @@ const PAYMENT_STATUS: Record<string, { text: string; color: string }> = {
 export const paymentStatusInfo = (status: string) => PAYMENT_STATUS[status] ?? PAYMENT_STATUS.pending;
 
 export const METHOD_LABELS = { cash: "Cash", upi: "UPI", card: "Card", other: "Other" } as const;
+export const ALL_METHOD_LABELS = { ...METHOD_LABELS, online: "Online" } as const;

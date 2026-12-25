@@ -15,6 +15,23 @@ import { mailMode } from "@/lib/mail";
 export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ plan?: string }> }) {
   const [session, { plan: wanted }] = [await auth(), await searchParams];
   if (!session?.user) redirect("/login?callbackUrl=/onboarding");
+  if (!session.user.email) {
+    return (
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-4 px-4 py-10">
+        <Card>
+          <CardHeader>
+            <CardTitle>You need an account with an email</CardTitle>
+            <CardDescription>
+              You are logged in with a phone code, which is for guests. To add a restaurant, log out and sign up with your email.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <LogoutButton />
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
   const [plans, settings] = [await getPlans(true), await getPlatformSettings()];
   // A trial should show everything, so the biggest plan with a fixed price is offered first.
   const priced = plans.filter((p) => p.monthlyPrice !== null);

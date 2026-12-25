@@ -1,17 +1,21 @@
 import type { CartItem } from "@/lib/cart";
+import { deliveryCharge, type DeliveryArea } from "@/lib/delivery";
 import { formatCurrency } from "@/lib/format";
 import { calculateTotals, fromPaise } from "@/lib/money";
 
 export type PricingRules = { currency: string; taxRate: string; pricesIncludeTax: boolean; roundOff: boolean };
 
 /** Uses the same arithmetic as the server, so the total shown is the total charged. */
-export function CartTotals({ items, tenant }: { items: CartItem[]; tenant: PricingRules }) {
-  const totals = calculateTotals(
-    items.map((i) => ({ price: i.price, quantity: i.quantity, taxRate: i.taxRate ?? tenant.taxRate })),
-    tenant,
-  );
+export function CartTotals({ items, tenant, area }: { items: CartItem[]; tenant: PricingRules; area?: DeliveryArea }) {
+  const lines = items.map((i) => ({ price: i.price, quantity: i.quantity, taxRate: i.taxRate ?? tenant.taxRate }));
+  const { subtotal } = calculateTotals(lines, tenant);
+  const totals = calculateTotals(lines, {
+    ...tenant,
+    ...(area ? { delivery: { charge: fromPaise(deliveryCharge(area, subtotal)), taxRate: tenant.taxRate } } : {}),
+  });
   const rows: [string, number][] = [
     ["Subtotal", totals.subtotal],
+    ...(area ? [["Delivery", totals.delivery] as [string, number]] : []),
     [tenant.pricesIncludeTax ? "Tax (included)" : "Tax", totals.tax],
     ...(totals.roundOff !== 0 ? [["Round off", totals.roundOff] as [string, number]] : []),
   ];

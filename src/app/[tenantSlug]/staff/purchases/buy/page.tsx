@@ -23,7 +23,7 @@ export default async function DirectPurchasePage({ params }: { params: Promise<{
       <PageHeader title="Bought directly" description={`${outlet.name} · for goods you already have, without an order`} />
       <Card className="max-w-4xl">
         <CardContent className="pt-5">
-          <ActionForm action={receiveGoodsAction.bind(null, tenantSlug, outlet.id, null)} submit="Add to stock">
+          <ActionForm action={receiveGoodsAction.bind(null, tenantSlug, outlet.id, null, null)} submit="Add to stock">
             <PurchaseFields
               suppliers={suppliers.map(({ id, name }) => ({ id, name }))}
               materials={materials}

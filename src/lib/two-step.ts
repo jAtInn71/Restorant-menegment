@@ -68,4 +68,6 @@ export const newRecoveryCodes = () =>
   Array.from({ length: 8 }, () => randomBytes(5).toString("hex").replace(/(.{5})/, "$1-"));
 /** Recovery codes and link tokens are long and random, so a plain fast hash is enough. */
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+/** A 6-digit code is quickly guessed from a plain hash, so this one needs the server's key as well. */
+export const hashLoginCode = (phone: string, code: string) => createHmac("sha256", key()).update(`${phone}:${code}`).digest("hex");
 export const newToken = () => randomBytes(32).toString("base64url");
