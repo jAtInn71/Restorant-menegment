@@ -1,3 +1,4 @@
+import { tableLabel } from "@/lib/order-label";
 import { notFound } from "next/navigation";
 import { placeStaffOrder } from "@/app/[tenantSlug]/staff/actions";
 import { OrderPad } from "@/app/[tenantSlug]/staff/order-pad";
@@ -30,7 +31,7 @@ export default async function NewStaffOrderPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={table ? `Table ${table.name}` : delivery ? "New delivery" : "New takeaway"} description={outlet.name} />
+      <PageHeader title={table ? tableLabel(table.name) : delivery ? "New delivery" : "New takeaway"} description={outlet.name} />
       <OrderPad
         items={items}
         short={[...short]}
@@ -42,7 +43,7 @@ export default async function NewStaffOrderPage({
         waiting={{
           tenantSlug,
           outletId: outlet.id,
-          label: table ? `Table ${table.name}` : delivery ? "Delivery" : "Takeaway",
+          label: table ? tableLabel(table.name) : delivery ? "Delivery" : "Takeaway",
           order: { orderType: table ? "dine_in" : delivery ? "delivery" : "takeaway", tableId: table?.id },
         }}
         send={async (guest, lines, requestKey) => {

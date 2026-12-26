@@ -30,7 +30,7 @@ export default async function SupplierLayout({ children, params }: { children: R
     { href: "/account", label: "Your account", icon: UserCircleIcon, group: "Company" },
   ];
   return (
-    <DashboardShell title={organization.name} header={<p className="text-xs text-slate-500">Supplier</p>} navItems={links}>
+    <DashboardShell title={organization.name} header={<p className="text-xs opacity-70">Supplier</p>} navItems={links}>
       {children}
     </DashboardShell>
   );

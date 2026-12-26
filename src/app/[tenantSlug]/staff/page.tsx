@@ -17,11 +17,13 @@ import { requirePermission } from "@/lib/tenant-context";
 import { cn } from "@/lib/utils";
 
 const TABLE_COLORS = {
-  available: "border-emerald-300 bg-emerald-50",
-  occupied: "border-red-300 bg-red-50",
-  reserved: "border-amber-300 bg-amber-50",
+  available: "border-[#efe6dc] bg-white",
+  occupied: "border-leaf/40 bg-leaf/10",
+  reserved: "border-[#f6a35f] bg-orange-50",
   cleaning: "border-slate-300 bg-slate-100",
 };
+
+const TABLE_DOTS = { available: "border-2 border-leaf bg-white", occupied: "bg-leaf", reserved: "bg-tangerine", cleaning: "bg-slate-400" };
 
 export default async function FloorPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params;
@@ -93,11 +95,12 @@ export default async function FloorPage({ params }: { params: Promise<{ tenantSl
               <section
                 key={table.id}
                 aria-label={table.name}
-                className={cn("flex flex-col gap-2 rounded-[var(--radius-lg)] border p-3", TABLE_COLORS[status])}
+                className={cn("flex flex-col gap-2 card-shadow rounded-[var(--radius-lg)] border p-4", TABLE_COLORS[status])}
               >
                 <div className="flex items-baseline justify-between">
                   <h2 className="font-semibold text-slate-900">{table.name}</h2>
-                  <span className="text-xs capitalize text-slate-600">
+                  <span className="flex items-center gap-1.5 text-xs text-slate-700 capitalize">
+                    <span aria-hidden="true" className={cn("h-2.5 w-2.5 rounded-full", TABLE_DOTS[status])} />
                     {status} · seats {table.capacity}
                   </span>
                 </div>

@@ -75,6 +75,7 @@ export default async function SalesPage({
             <p className="text-sm text-slate-500">No paid orders in this range.</p>
           ) : (
             <RevenueChart
+              currency={tenant.currency}
               data={daily.map((d) => ({
                 label: formatDay(d.day),
                 value: d.revenue,

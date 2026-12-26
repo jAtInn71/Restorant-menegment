@@ -1,44 +1,23 @@
 "use client";
 
-import { useState } from "react";
-import { Bar } from "react-chartjs-2";
-import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip } from "chart.js";
-import { DEFAULT_BRAND_COLOR } from "@/lib/utils";
+import { BarChart } from "@/components/charts/bar-chart";
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip);
+/** Leaf green, the colour of money coming in on every screen. */
+export const SALES_COLOR = "#1f7a4d";
 
 export interface RevenueChartPoint {
   label: string;
   value: number;
 }
 
-export function RevenueChart({ data, valueLabel = "Revenue" }: { data: RevenueChartPoint[]; valueLabel?: string }) {
-  // A canvas cannot use CSS variables, so read the restaurant's colour once it is on the page.
-  const [color, setColor] = useState(DEFAULT_BRAND_COLOR);
+export function RevenueChart({ data, currency, height }: { data: RevenueChartPoint[]; currency?: string; height?: number }) {
   return (
-    <div
-      ref={(el) => {
-        if (el) setColor(getComputedStyle(el).getPropertyValue("--tenant-accent").trim() || DEFAULT_BRAND_COLOR);
-      }}
-    >
-      <Bar
-        data={{
-          labels: data.map((d) => d.label),
-          datasets: [
-            {
-              label: valueLabel,
-              data: data.map((d) => d.value),
-              backgroundColor: color,
-              borderRadius: 6,
-            },
-          ],
-        }}
-        options={{
-          responsive: true,
-          plugins: { legend: { display: false } },
-          scales: { x: { grid: { display: false } }, y: { beginAtZero: true } },
-        }}
-      />
-    </div>
+    <BarChart
+      title="Money received per day"
+      labels={data.map((d) => d.label)}
+      series={[{ name: "Received", color: SALES_COLOR, values: data.map((d) => d.value) }]}
+      currency={currency}
+      height={height}
+    />
   );
 }

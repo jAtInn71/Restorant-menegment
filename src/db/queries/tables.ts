@@ -15,11 +15,13 @@ const inScope = (scope: Scope, tableId: string) =>
   and(eq(tables.tenantId, scope.tenantId), eq(tables.outletId, scope.outletId), eq(tables.id, tableId));
 
 export async function getTables(tenantId: string, outletId: string) {
-  return db
+  const rows = await db
     .select()
     .from(tables)
     .where(and(eq(tables.tenantId, tenantId), eq(tables.outletId, outletId)))
     .orderBy(asc(tables.name));
+  // Table 2 comes before Table 10.
+  return rows.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
 }
 
 export async function getTableById(scope: Scope, tableId: string) {

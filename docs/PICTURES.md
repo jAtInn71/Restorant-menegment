@@ -4,7 +4,7 @@ All of these are marked CC0 or public domain by the site they come from: free to
 
 The originals were edited for this project: crop, light, colour and background. In the mango lassi photo a second drink was removed and the background is new.
 
-The sample dish photos are in `src/db/demo-photos`, the photos of the home and login pages in `src/assets`.
+The sample dish photos are in `src/db/demo-photos`, two photos of the home page in `src/assets`. The paneer tikka photo is also used on the home page, the login page and the dashboard.
 
 | Picture | Original title | Licence | Source |
 |---|---|---|---|

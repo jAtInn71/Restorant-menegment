@@ -23,4 +23,4 @@ export function getContrastColor(hex: string): string {
 }
 
 /** Used until a restaurant picks its own colour. The same as --tenant-accent in globals.css. */
-export const DEFAULT_BRAND_COLOR = "#14614a";
+export const DEFAULT_BRAND_COLOR = "#14523b";

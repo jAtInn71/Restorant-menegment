@@ -6,7 +6,7 @@ import { changePhoto } from "@/app/[tenantSlug]/owner/menu/actions";
 import { shrinkPhoto } from "@/app/[tenantSlug]/owner/menu/shrink-photo";
 import { cn } from "@/lib/utils";
 
-/** The photo in the menu list. A click replaces it without opening the dish. */
+/** The photo on a dish card. A click replaces it without opening the dish. */
 export function QuickPhoto({ tenantSlug, itemId, name, src }: { tenantSlug: string; itemId: string; name: string; src: string | null }) {
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
@@ -28,11 +28,11 @@ export function QuickPhoto({ tenantSlug, itemId, name, src }: { tenantSlug: stri
   }
 
   return (
-    <div className="w-20">
+    <div>
       <label
         title={src ? "Change photo" : "Add photo"}
         className={cn(
-          "group relative flex h-16 w-20 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[var(--radius-md)] text-xs font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
+          "group relative flex aspect-[4/3] w-full cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[var(--radius-md)] text-xs font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
           !src && "border-2 border-dashed border-slate-300 text-slate-600 hover:border-accent hover:text-accent",
         )}
       >
@@ -50,7 +50,7 @@ export function QuickPhoto({ tenantSlug, itemId, name, src }: { tenantSlug: stri
           className={cn(
             "flex flex-col items-center justify-center gap-0.5",
             src && "absolute inset-0 bg-slate-900/60 text-white transition-opacity group-hover:opacity-100",
-            src && !pending && "opacity-0",
+            src && !pending && "opacity-0 group-has-focus-visible:opacity-100",
           )}
         >
           <CameraIcon aria-hidden="true" className="h-5 w-5" />

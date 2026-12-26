@@ -39,7 +39,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   return (
     <DashboardShell
       title="Platform admin"
-      header={<p className="text-xs text-slate-500">{PLATFORM_ROLE_LABELS[role]}</p>}
+      header={<p className="text-xs opacity-70">{PLATFORM_ROLE_LABELS[role]}</p>}
       navItems={[
         ...LINKS.filter((l) => platformCan(role, l.needs)).map((l) => ({ href: `/admin${l.path}`, label: l.label, exact: l.exact, group: l.group, icon: l.icon })),
         { href: "/account", label: "Your account", icon: UserCircleIcon, group: "Platform" },

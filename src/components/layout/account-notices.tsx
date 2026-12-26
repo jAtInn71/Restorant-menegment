@@ -15,8 +15,8 @@ const TONES = {
   stop: "bg-red-50 text-red-900",
 };
 
-function Notice({ tone, children }: { tone: keyof typeof TONES; children: ReactNode }) {
-  return <div className={`rounded-[var(--radius-md)] p-3 text-sm ${TONES[tone]}`}>{children}</div>;
+function Notice({ tone, className = "", children }: { tone: keyof typeof TONES; className?: string; children: ReactNode }) {
+  return <div className={`rounded-[var(--radius-md)] p-3 text-sm ${TONES[tone]} ${className}`}>{children}</div>;
 }
 
 /** Everything the team should know about the account itself, above every staff screen. */
@@ -74,7 +74,8 @@ export async function AccountNotices({
       </Notice>
     ),
     isOwner && status === "trial" && (
-      <Notice key="account" tone={daysLeft <= 3 ? "warn" : "info"}>
+      // The side menu says this too, but phones have no side menu.
+      <Notice key="account" tone={daysLeft <= 3 ? "warn" : "info"} className={daysLeft <= 3 ? "" : "sm:hidden"}>
         Free trial: {daysLeft} {daysLeft === 1 ? "day" : "days"} left. {pay}
       </Notice>
     ),

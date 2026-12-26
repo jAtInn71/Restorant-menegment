@@ -99,3 +99,54 @@ export async function getTenantSummary(tenantId: string, opts: { todayIn?: strin
     pendingOrders: Number(row?.pending_orders ?? 0),
   };
 }
+
+export type ServiceNumbers = { orders: number; guests: number; received: number; minutesToReady: number | null };
+
+const SERVICE_COLUMNS = (from: ReturnType<typeof sql>, to: ReturnType<typeof sql>, tenantId: string, outletId?: string) => sql`
+  (SELECT COUNT(*) FROM orders o WHERE o.tenant_id = ${tenantId} ${inOutlet("o", outletId)}
+     AND o.status != 'cancelled' AND o.created_at >= ${from} AND o.created_at < ${to}) AS orders,
+  (SELECT COALESCE(SUM(o.guest_count), 0) FROM orders o WHERE o.tenant_id = ${tenantId} ${inOutlet("o", outletId)}
+     AND o.status != 'cancelled' AND o.order_type = 'dine_in' AND o.created_at >= ${from} AND o.created_at < ${to}) AS guests,
+  (SELECT COALESCE(SUM(${NET}), 0) FROM payments p WHERE p.tenant_id = ${tenantId} ${inOutlet("p", outletId)}
+     AND p.created_at >= ${from} AND p.created_at < ${to}) AS received,
+  (SELECT AVG(EXTRACT(EPOCH FROM i.ready_at - i.created_at)) / 60 FROM order_items i JOIN orders o ON o.id = i.order_id
+     WHERE o.tenant_id = ${tenantId} ${inOutlet("o", outletId)} AND i.status != 'voided' AND i.ready_at IS NOT NULL
+     AND i.created_at >= ${from} AND i.created_at < ${to}) AS minutes`;
+
+type ServiceRow = { orders: string; guests: string; received: string; minutes: string | null };
+const toNumbers = (row: ServiceRow): ServiceNumbers => ({
+  orders: Number(row.orders),
+  guests: Number(row.guests),
+  received: Number(row.received),
+  minutesToReady: row.minutes === null ? null : Number(row.minutes),
+});
+
+/** One entry for every one of the last days, also for days without any order. The last one is today. */
+export async function getServiceDays(tenantId: string, timeZone: string, days: number, outletId?: string) {
+  const result = await db.execute<ServiceRow & { day: string }>(sql`
+    SELECT to_char(d.day, 'YYYY-MM-DD') AS day, n.*
+    FROM generate_series(
+      date_trunc('day', now() AT TIME ZONE ${timeZone}) - make_interval(days => ${days - 1}::int),
+      date_trunc('day', now() AT TIME ZONE ${timeZone}), interval '1 day') AS d(day)
+    CROSS JOIN LATERAL (SELECT ${SERVICE_COLUMNS(
+      sql`(d.day AT TIME ZONE ${timeZone})`,
+      sql`((d.day + interval '1 day') AT TIME ZONE ${timeZone})`,
+      tenantId,
+      outletId,
+    )}) n
+    ORDER BY d.day
+  `);
+  return result.rows.map((row) => ({ day: row.day, ...toNumbers(row) }));
+}
+
+/** Yesterday up to this time of day, so that a morning is not compared with a whole day. */
+export async function getYesterdaySoFar(tenantId: string, timeZone: string, outletId?: string): Promise<ServiceNumbers> {
+  const now = sql`(now() AT TIME ZONE ${timeZone})`;
+  const result = await db.execute<ServiceRow>(sql`SELECT ${SERVICE_COLUMNS(
+    sql`((date_trunc('day', ${now}) - interval '1 day') AT TIME ZONE ${timeZone})`,
+    sql`((${now} - interval '1 day') AT TIME ZONE ${timeZone})`,
+    tenantId,
+    outletId,
+  )}`);
+  return toNumbers(result.rows[0]);
+}

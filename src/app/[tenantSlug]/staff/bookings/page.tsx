@@ -1,3 +1,4 @@
+import { tableLabel } from "@/lib/order-label";
 import Link from "next/link";
 import {
   giveTableAction,
@@ -90,7 +91,7 @@ export default async function BookingsPage({
                 {b.source === "online" && <Badge className="bg-violet-100 text-violet-800">Online</Badge>}
               </div>
               <p className="text-slate-600">
-                {b.partySize} people{tableName && `, table ${tableName}`},{" "}
+                {b.partySize} people{tableName && `, ${tableLabel(tableName)}`},{" "}
                 <a href={`tel:+91${b.guestPhone}`} className="text-accent underline">
                   {b.guestPhone}
                 </a>

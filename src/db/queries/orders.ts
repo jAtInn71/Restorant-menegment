@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   bills,
@@ -610,9 +610,24 @@ export async function getOrderById(tenantId: string, orderId: string) {
 
 export async function getOrdersForTenant(
   tenantId: string,
-  opts: { status?: OrderStatus; outletId?: string; limit?: number; offset?: number } = {},
+  opts: { status?: OrderStatus; outletId?: string; q?: string; limit?: number; offset?: number } = {},
 ) {
   const conditions = [eq(orders.tenantId, tenantId)];
+  if (opts.q) {
+    // % and _ are wildcards in LIKE; here they mean themselves.
+    const text = opts.q.replace(/[\\%_]/g, "\\$&");
+    const place = text.replace(/^table\s+/i, "");
+    conditions.push(
+      or(
+        sql`${orders.id}::text ILIKE ${`${text.replace(/^#/, "")}%`}`,
+        ilike(orders.guestName, `%${text}%`),
+        ilike(orders.guestPhone, `%${text}%`),
+        // Tables are found by their whole name, or "1" would also bring 10 to 19.
+        sql`${orders.tableNumber} ILIKE ${text}`,
+        sql`${orders.tableNumber} ILIKE ${place}`,
+      )!,
+    );
+  }
   if (opts.status) conditions.push(eq(orders.status, opts.status));
   if (opts.outletId) conditions.push(eq(orders.outletId, opts.outletId));
   return db
@@ -622,6 +637,23 @@ export async function getOrdersForTenant(
     .orderBy(desc(orders.createdAt), desc(orders.id))
     .limit(opts.limit ?? 50)
     .offset(opts.offset ?? 0);
+}
+
+/** "2 × Naan, Dal Makhani" for each order. */
+export async function getOrderDishes(orderIds: string[]) {
+  if (orderIds.length === 0) return new Map<string, string>();
+  const rows = await db
+    .select({ orderId: orderItems.orderId, name: orderItems.nameSnapshot, quantity: sql<number>`SUM(${orderItems.quantity})::int` })
+    .from(orderItems)
+    .where(and(inArray(orderItems.orderId, orderIds), ne(orderItems.status, "voided")))
+    .groupBy(orderItems.orderId, orderItems.nameSnapshot)
+    .orderBy(sql`MIN(${orderItems.createdAt})`, asc(orderItems.nameSnapshot));
+  const dishes = new Map<string, string>();
+  for (const { orderId, name, quantity } of rows) {
+    const before = dishes.get(orderId);
+    dishes.set(orderId, `${before ? `${before}, ` : ""}${quantity > 1 ? `${quantity} × ` : ""}${name}`);
+  }
+  return dishes;
 }
 
 export async function getOpenOrders(outletId: string) {

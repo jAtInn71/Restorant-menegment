@@ -10,6 +10,12 @@ import { can } from "@/lib/permissions";
 import { requirePermission } from "@/lib/tenant-context";
 import { cn } from "@/lib/utils";
 
+const LOOK = {
+  waiting: { label: "New", border: "border-[#f6a35f]", head: "bg-[#f6a35f] text-[#3b1a02]" },
+  cooking: { label: "Cooking", border: "border-plum", head: "bg-plum text-white" },
+  cancelled: { label: "Cancelled", border: "border-red-700", head: "bg-red-700 text-white" },
+};
+
 export default async function KitchenPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params;
   const { role, outlet } = await requirePermission(tenantSlug, "viewKitchen");
@@ -19,13 +25,23 @@ export default async function KitchenPage({ params }: { params: Promise<{ tenant
   return (
     <div className="flex flex-col gap-6">
       <AutoRefresh intervalMs={5000} />
-      <PageHeader title="Kitchen" description={`${outlet.name} · oldest first, updates by itself`} />
+      <PageHeader
+        title="Kitchen"
+        description={`${outlet.name} · ${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"} open, oldest first`}
+        actions={
+          <span className="inline-flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-900">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-600" />
+            Live
+          </span>
+        }
+      />
       {tickets.length === 0 ? (
         <EmptyState title="Nothing to cook" description="New orders appear here by themselves." />
       ) : (
         <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {tickets.map(({ ticket, items, ...order }) => {
             const cancelled = ticket.kind === "cancel";
+            const look = LOOK[cancelled ? "cancelled" : items.some((i) => i.status === "queued") ? "waiting" : "cooking"];
             const move = (to: "preparing" | "ready", only: { itemId?: string; ticketId?: string }) =>
               moveItems.bind(null, tenantSlug, outlet.id, ticket.orderId, to, only);
             return (
@@ -33,15 +49,17 @@ export default async function KitchenPage({ params }: { params: Promise<{ tenant
                 key={ticket.id}
                 aria-label={`Ticket ${ticket.number}`}
                 className={cn(
-                  "flex flex-col gap-3 rounded-[var(--radius-lg)] border-2 bg-white p-4",
-                  cancelled ? "border-red-500" : "border-slate-300",
+                  "card-shadow flex flex-col gap-3 overflow-hidden rounded-[var(--radius-lg)] border-2 bg-white p-4 pt-0",
+                  look.border,
                 )}
               >
-                <header className="flex items-baseline justify-between gap-2">
-                  <h2 className="text-lg font-bold text-slate-900">
+                <header className={cn("-mx-4 flex items-baseline justify-between gap-2 px-4 py-3", look.head)}>
+                  <h2 className="text-lg font-bold">
                     {ticket.number} · {orderLabel(order)}
                   </h2>
-                  <span className="shrink-0 text-xs text-slate-500">{timeElapsed(ticket.createdAt)}</span>
+                  <span className="shrink-0 text-right text-xs font-medium">
+                    <span className="block text-sm font-bold">{look.label}</span>
+                    {timeElapsed(ticket.createdAt)}</span>
                 </header>
                 {cancelled && <p className="font-bold text-red-700">STOP: do not make these</p>}
                 <ul className="flex flex-col gap-2">

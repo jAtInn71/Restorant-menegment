@@ -483,6 +483,22 @@ export async function getMovements(
     .limit(opts.limit);
 }
 
+/** What came in and went out on each of the last days, in money. A changed price moves nothing, so it does not count. */
+export async function getStockDays(outletId: string, timeZone: string, days: number) {
+  const result = await db.execute<{ day: string; came_in: string; went_out: string }>(sql`
+    SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+           COALESCE(SUM(m.value) FILTER (WHERE m.quantity > 0), 0) AS came_in,
+           COALESCE(-SUM(m.value) FILTER (WHERE m.quantity < 0), 0) AS went_out
+    FROM generate_series(
+      date_trunc('day', now() AT TIME ZONE ${timeZone}) - make_interval(days => ${days - 1}::int),
+      date_trunc('day', now() AT TIME ZONE ${timeZone}), interval '1 day') AS d(day)
+    LEFT JOIN stock_movements m ON m.outlet_id = ${outletId}
+      AND m.created_at >= d.day AT TIME ZONE ${timeZone} AND m.created_at < (d.day + interval '1 day') AT TIME ZONE ${timeZone}
+    GROUP BY d.day ORDER BY d.day
+  `);
+  return result.rows.map((row) => ({ day: row.day, in: Number(row.came_in), out: Number(row.went_out) }));
+}
+
 /** Dishes and sizes (by id) for which the outlet does not have enough material for even one serving. */
 export async function getShortDishes(tenantId: string, outletId: string) {
   const rows = await db

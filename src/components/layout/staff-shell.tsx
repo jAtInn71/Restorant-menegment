@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { switchOutlet } from "@/app/[tenantSlug]/staff/actions";
 import {
   ArchiveBoxIcon,
@@ -30,6 +31,7 @@ import {
   QueueListIcon,
   ReceiptPercentIcon,
   ShoppingCartIcon,
+  SparklesIcon,
   SunIcon,
   TrashIcon,
   TruckIcon,
@@ -38,13 +40,17 @@ import {
 } from "@heroicons/react/24/outline";
 import { DashboardShell, type DashboardNavItem } from "@/components/layout/dashboard-shell";
 import { AccountNotices } from "@/components/layout/account-notices";
+import { OrderSearch } from "@/components/layout/order-search";
 import { WaitingOrders } from "@/components/layout/waiting-orders";
 import { OutletSwitcher } from "@/components/layout/outlet-switcher";
-import { can, moduleFor, type Permission } from "@/lib/permissions";
+import { buttonVariants } from "@/components/ui/button";
+import { auth } from "@/lib/auth";
+import { daysBetween } from "@/lib/day";
+import { can, moduleFor, ROLE_LABELS, type Permission } from "@/lib/permissions";
 import { requirePermission } from "@/lib/tenant-context";
 
 const LINKS: { group: string; path: string; label: string; needs: Permission; exact?: boolean; icon: DashboardNavItem["icon"] }[] = [
-  { group: "Service", path: "owner", label: "Overview", icon: HomeIcon, needs: "administer", exact: true },
+  { group: "Service", path: "owner", label: "Dashboard", icon: HomeIcon, needs: "administer", exact: true },
   { group: "Service", path: "manager", label: "Today", icon: SunIcon, needs: "adjust", exact: true },
   { group: "Service", path: "staff", label: "Tables & orders", icon: ClipboardDocumentListIcon, needs: "takeOrders", exact: true },
   { group: "Service", path: "staff/deliveries", label: "Deliveries", icon: TruckIcon, needs: "deliver" },
@@ -88,10 +94,12 @@ export async function StaffShell({ tenantSlug, children }: { tenantSlug: string;
     const needed = moduleFor(needs);
     return !needed || account.modules.includes(needed);
   };
+  const session = await auth();
+  const daysLeft = role === "owner" && account.status === "trial" && account.until ? daysBetween(account.today, account.until) : null;
   return (
     <DashboardShell
       title={tenant.name}
-      navItems={LINKS.filter((l) => can(role, l.needs) && included(l.needs)).map((l) => ({
+      navItems={LINKS.filter((l) => can(role, l.needs) && !(role === "owner" && l.path === "manager") && included(l.needs)).map((l) => ({
         href: `/${tenantSlug}/${l.path}`,
         label: l.label,
         group: l.group,
@@ -106,7 +114,23 @@ export async function StaffShell({ tenantSlug, children }: { tenantSlug: string;
             current={outlet.id}
           />
         ) : (
-          <p className="text-xs text-slate-500">{outlet.name}</p>
+          <p className="text-sm font-medium opacity-80">{outlet.name}</p>
+        )
+      }
+      search={can(role, "adjust") && <OrderSearch action={`/${tenantSlug}/manager/orders`} />}
+      user={{ name: session?.user?.name || session?.user?.email || "You", role: support ? "Support" : ROLE_LABELS[role] }}
+      sideCard={
+        daysLeft !== null && (
+          <div className="flex flex-col items-center gap-2 rounded-[var(--radius-lg)] border border-marigold/25 bg-gradient-to-b from-[#3a2a1c] to-[#241a14] p-4 text-center">
+            <SparklesIcon aria-hidden="true" className="h-6 w-6 text-marigold" />
+            <p className="text-sm font-semibold text-white">Free trial</p>
+            <p className="text-xs text-white/75">
+              {daysLeft} {daysLeft === 1 ? "day" : "days"} left
+            </p>
+            <Link href={`/${tenantSlug}/owner/subscription`} className={buttonVariants("primary", "sm", "rounded-full bg-marigold font-semibold text-pine")}>
+              Choose a plan
+            </Link>
+          </div>
         )
       }
     >

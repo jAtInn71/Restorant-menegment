@@ -1,5 +1,6 @@
 "use client";
 
+import { tableLabel } from "@/lib/order-label";
 import { useState } from "react";
 import { OrderPad } from "@/app/[tenantSlug]/staff/order-pad";
 import { FormField } from "@/components/ui/form-field";
@@ -28,7 +29,7 @@ export function OfflinePad({
           <option value="">Takeaway</option>
           {tables.map((t) => (
             <option key={t.id} value={t.id}>
-              Table {t.name}
+              {tableLabel(t.name)}
             </option>
           ))}
         </Select>
@@ -43,7 +44,7 @@ export function OfflinePad({
         waiting={{
           tenantSlug,
           outletId,
-          label: table ? `Table ${table.name}` : "Takeaway",
+          label: table ? tableLabel(table.name) : "Takeaway",
           order: { orderType: table ? "dine_in" : "takeaway", tableId: table?.id },
         }}
       />

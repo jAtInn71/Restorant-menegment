@@ -1,3 +1,4 @@
+import { tableLabel } from "@/lib/order-label";
 import Link from "next/link";
 import { requirePermission } from "@/lib/tenant-context";
 import { getTables } from "@/db/queries/tables";
@@ -73,14 +74,14 @@ export default async function OwnerTablesPage({
                     submit="New QR code"
                     variant="outline"
                     size="sm"
-                    confirm={`Make a new QR code for table ${table.name}? The printed one stops working.`}
+                    confirm={`Make a new QR code for ${tableLabel(table.name)}? The printed one stops working.`}
                   />
                   <ActionForm
                     action={deleteTableAction.bind(null, tenantSlug, outlet.id, table.id)}
                     submit="Delete"
                     variant="destructive"
                     size="sm"
-                    confirm={`Delete table ${table.name}?`}
+                    confirm={`Delete ${tableLabel(table.name)}?`}
                   />
                 </div>
               ),

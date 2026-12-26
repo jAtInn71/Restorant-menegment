@@ -2,9 +2,12 @@ import type { orders } from "@/db/schema";
 
 type OrderPlace = Pick<typeof orders.$inferSelect, "orderType" | "tableNumber" | "guestName">;
 
+/** Many restaurants name their tables "Table 1" themselves. */
+export const tableLabel = (name: string) => (/^table\b/i.test(name) ? name : `Table ${name}`);
+
 /** What staff call an order: its table, or the guest for takeaway. */
 export function orderLabel(order: OrderPlace) {
-  if (order.orderType === "dine_in") return order.tableNumber ? `Table ${order.tableNumber}` : "Dine-in";
+  if (order.orderType === "dine_in") return order.tableNumber ? tableLabel(order.tableNumber) : "Dine-in";
   if (order.orderType === "delivery") return order.guestName ? `Delivery · ${order.guestName}` : "Delivery";
   return order.guestName ? `Takeaway · ${order.guestName}` : "Takeaway";
 }

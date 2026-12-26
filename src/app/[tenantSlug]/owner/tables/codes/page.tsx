@@ -1,3 +1,4 @@
+import { tableLabel } from "@/lib/order-label";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { buttonVariants } from "@/components/ui/button";
@@ -45,12 +46,12 @@ export default async function TableCodesPage({ params }: { params: Promise<{ ten
         {cards.map((card) => (
           <section
             key={card.id}
-            aria-label={`Table ${card.name}`}
+            aria-label={tableLabel(card.name)}
             className="flex break-inside-avoid flex-col items-center gap-2 rounded-[var(--radius-lg)] border border-dashed border-slate-400 bg-white p-4 text-center text-black"
           >
             <p className="font-semibold">{tenant.name}</p>
             <div className="w-full max-w-44" dangerouslySetInnerHTML={{ __html: card.svg }} />
-            <p className="text-lg font-bold">Table {card.name}</p>
+            <p className="text-lg font-bold">{tableLabel(card.name)}</p>
             <p className="text-xs">Scan to see the menu and order</p>
           </section>
         ))}

@@ -72,13 +72,13 @@ export type OrderStatus = "pending" | "preparing" | "ready" | "completed" | "can
 export const getOrderStatusInfo = (status?: string | null) => {
   switch (status?.toLowerCase()) {
     case "pending":
-      return { text: "Pending", color: "bg-amber-100 text-amber-800" };
+      return { text: "Pending", color: "bg-violet-100 text-violet-800" };
     case "preparing":
-      return { text: "Preparing", color: "bg-blue-100 text-blue-800" };
+      return { text: "Preparing", color: "bg-orange-100 text-orange-800" };
     case "ready":
       return { text: "Ready", color: "bg-emerald-100 text-emerald-800" };
     case "completed":
-      return { text: "Completed", color: "bg-slate-100 text-slate-700" };
+      return { text: "Completed", color: "bg-blue-100 text-blue-800" };
     case "cancelled":
       return { text: "Cancelled", color: "bg-red-100 text-red-800" };
     default:

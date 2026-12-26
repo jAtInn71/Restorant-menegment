@@ -79,7 +79,7 @@ export default async function OrderTrackingPage({
                 ? t("Delivery to {address}", { address: order.deliveryAddress ?? "" })
                 : order.orderType === "takeaway"
                   ? t("You pick it up")
-                  : order.tableNumber && t("Table {table}", { table: order.tableNumber })}
+                  : order.tableNumber && t("Table {table}", { table: order.tableNumber.replace(/^table\s+/i, "") })}
             </p>
           </div>
           <StatusBadge status={order.status} say={any} />
