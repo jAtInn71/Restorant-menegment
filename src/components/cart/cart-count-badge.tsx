@@ -6,7 +6,7 @@ export function CartCountBadge() {
   const { itemCount } = useCart();
   if (itemCount === 0) return null;
   return (
-    <span className="absolute -right-2 -top-2 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-[10px] font-semibold text-accent-foreground">
+    <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-xs font-semibold text-accent-foreground">
       {itemCount}
     </span>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useText } from "@/components/language";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
@@ -36,6 +37,7 @@ export function ItemOptionsDialog({
   onAdd: (item: NewCartItem, quantity: number) => void;
   onClose: () => void;
 }) {
+  const { t } = useText();
   const dialog = useRef<HTMLDialogElement>(null);
   const [variantId, setVariantId] = useState(item.variants[0]?.id);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -67,14 +69,18 @@ export function ItemOptionsDialog({
       ref={dialog}
       onClose={onClose}
       aria-label={item.name}
-      className="m-auto max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[var(--radius-lg)] bg-white p-5 backdrop:bg-slate-900/40"
+      className="m-auto max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[var(--radius-lg)] bg-white p-5 shadow-2xl backdrop:bg-slate-900/50"
     >
       <div className="flex flex-col gap-4">
+        {item.imageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element -- photos live in the restaurant's own storage
+          <img src={item.imageUrl} alt="" className="h-44 w-full rounded-[var(--radius-md)] object-cover" />
+        )}
         <h2 className="text-lg font-semibold text-slate-900">{item.name}</h2>
 
         {item.variants.length > 0 && (
           <fieldset className="flex flex-col gap-1">
-            <legend className="mb-1 text-sm font-medium text-slate-700">Size</legend>
+            <legend className="mb-1 text-sm font-medium text-slate-700">{t("Size")}</legend>
             {item.variants.map((v) => (
               <label key={v.id} className="flex items-center gap-3 py-1.5 text-sm">
                 <input type="radio" name="variant" checked={v.id === variantId} onChange={() => setVariantId(v.id)} />
@@ -92,7 +98,7 @@ export function ItemOptionsDialog({
               <legend className="mb-1 text-sm font-medium text-slate-700">
                 {group.name}{" "}
                 <span className="font-normal text-slate-500">
-                  {group.minSelect > 0 ? `(choose at least ${group.minSelect}, up to ${group.maxSelect})` : `(up to ${group.maxSelect})`}
+                  {group.minSelect > 0 ? t("(choose at least {min}, up to {max})", { min: group.minSelect, max: group.maxSelect }) : t("(up to {max})", { max: group.maxSelect })}
                 </span>
               </legend>
               {group.options.map((option) => {
@@ -118,14 +124,14 @@ export function ItemOptionsDialog({
 
         <div>
           <label htmlFor="item-note" className="mb-1.5 block text-sm font-medium text-slate-700">
-            Note for the kitchen
+            {t("Note for the kitchen")}
           </label>
           <Input
             id="item-note"
             value={note}
             maxLength={200}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="e.g. less spicy"
+            placeholder={t("e.g. less spicy")}
           />
         </div>
 
@@ -136,7 +142,7 @@ export function ItemOptionsDialog({
           />
           <div className="flex gap-2">
             <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button
               type="button"
@@ -157,7 +163,7 @@ export function ItemOptionsDialog({
                 onClose();
               }}
             >
-              Add {formatCurrency(unit * quantity, currency)}
+              {t("Add {price}", { price: formatCurrency(unit * quantity, currency) })}
             </Button>
           </div>
         </div>

@@ -14,11 +14,14 @@ import { addLine, lineKey, setLineQuantity, toOrderLines, type CartItem } from "
 import type { DeliveryArea } from "@/lib/delivery";
 import { formatCurrency } from "@/lib/format";
 import { priceLabel } from "@/lib/menu-price";
+import { keepOrder, type OrderTarget } from "@/lib/waiting-orders";
 import { newRequestKey } from "@/lib/request-key";
 import { cn } from "@/lib/utils";
 
 type Lines = ReturnType<typeof toOrderLines>;
 type Guest = Pick<StaffOrderInput, "guestCount" | "guestName" | "guestPhone" | "areaId" | "address">;
+
+const waitedTooLong = () => new Promise<never>((_, reject) => setTimeout(() => reject(new Error("No answer")), 12_000));
 
 /** Pick dishes and send them to the kitchen. `ask` says which guest details a new order needs. */
 export function OrderPad({
@@ -27,6 +30,7 @@ export function OrderPad({
   currency,
   ask,
   send,
+  waiting,
   orderBase,
   short = [],
   areas = [],
@@ -36,7 +40,10 @@ export function OrderPad({
   currency: string;
   ask: "guests" | "takeaway" | "delivery" | null;
   areas?: DeliveryArea[];
-  send: (guest: Guest, lines: Lines, requestKey: string) => Promise<SendResult>;
+  /** Left out on the screen for working offline: there every order is first kept on the device. */
+  send?: (guest: Guest, lines: Lines, requestKey: string) => Promise<SendResult>;
+  /** Where the order goes when it must be kept on this device until the connection is back. */
+  waiting: OrderTarget;
   /** The order's page is `${orderBase}/${orderId}`. */
   orderBase: string;
   /** Dishes and sizes whose materials have run out. They can still be ordered. */
@@ -52,12 +59,14 @@ export function OrderPad({
   const [choosing, setChoosing] = useState<MenuItemWithOptions>();
   const [guest, setGuest] = useState({ count: "2", name: "", phone: "", areaId: areas[0]?.id, address: "" });
   const [error, setError] = useState<string>();
+  const [kept, setKept] = useState(false);
   const [pending, startTransition] = useTransition();
 
   // A changed list is a new request; pressing Send again on the same list is a retry.
   function setLines(update: (prev: CartItem[]) => CartItem[]) {
     setLinesState(update);
     requestKey.current = undefined;
+    setKept(false);
   }
 
   const text = search.trim().toLowerCase();
@@ -73,8 +82,9 @@ export function OrderPad({
     const key = (requestKey.current ??= newRequestKey());
     setError(undefined);
     startTransition(async () => {
+      let details: Guest = {};
       try {
-        const details: Guest =
+        details =
           ask === "guests"
             ? { guestCount: Number(guest.count) || undefined }
             : ask === "takeaway"
@@ -82,15 +92,30 @@ export function OrderPad({
               : ask === "delivery"
                 ? { guestName: guest.name, guestPhone: guest.phone, areaId: guest.areaId, address: guest.address }
                 : {};
-        const result = await send(details, toOrderLines(lines), key);
+        if (!send || !navigator.onLine) return keep(details, key);
+        // Wi-Fi without internet lets a request hang for minutes. The key makes sure that a late arrival is not a second order.
+        const result = await Promise.race([send(details, toOrderLines(lines), key), waitedTooLong()]);
         if (result.orderId) return router.push(`${orderBase}/${result.orderId}`);
         setError(result.error ?? "The order was not sent");
       } catch (err) {
         unstable_rethrow(err);
-        setError("We could not confirm this was sent. Check the connection, then press Send again without changing the list.");
+        return keep(details, key);
       }
       busy.current = false;
     });
+  }
+
+  function keep(details: Guest, key: string) {
+    busy.current = false;
+    if (ask === "takeaway" && details.guestPhone && !/\d{10}/.test(details.guestPhone.replace(/\D/g, ""))) return setError("Check the phone number");
+    if (ask === "delivery" && !(details.guestName && details.guestPhone && details.address)) return setError("Enter name, phone and address");
+    const summary = lines.map((l) => `${l.quantity} × ${l.name}`).join(", ");
+    if (!keepOrder({ ...waiting, key, guest: details, lines: toOrderLines(lines), summary })) {
+      return setError("There is no connection and this device cannot keep the order. Write it down on paper.");
+    }
+    setLines(() => []);
+    setGuest((prev) => ({ ...prev, name: "", phone: "", address: "" }));
+    setKept(true);
   }
 
   return (
@@ -217,6 +242,12 @@ export function OrderPad({
               );
             })}
           </ul>
+        )}
+        {kept && (
+          <p role="status" className="rounded-[var(--radius-md)] bg-amber-50 p-3 text-sm text-amber-900">
+            Kept on this device. It is sent by itself once there is a connection; you can see it at the top of the page. Until then,
+            tell the kitchen yourself.
+          </p>
         )}
         {error && (
           <p role="alert" className="text-sm text-red-600">

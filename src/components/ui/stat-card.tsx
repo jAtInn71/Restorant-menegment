@@ -16,7 +16,7 @@ export function StatCard({ label, value, icon: Icon, trend, className }: StatCar
       <div className="flex items-start justify-between">
         <div>
           <p className="text-sm text-slate-500">{label}</p>
-          <p className="mt-1 text-2xl font-semibold text-slate-900">{value}</p>
+          <p className="mt-1 font-display text-3xl font-semibold tracking-tight text-slate-900">{value}</p>
         </div>
         {Icon && (
           <div className="rounded-[var(--radius-md)] bg-accent/10 p-2 text-accent">

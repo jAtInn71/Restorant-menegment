@@ -547,8 +547,26 @@ Not tested: sending real mail.
 
 Not built: compare quotes, group buying, ratings, platform commission, paying suppliers through the app, messages to suppliers by WhatsApp or SMS, returning goods after they were accepted, product import from Excel, a public list of suppliers.
 
-### Phase 6: Growth (add one at a time)
+### Phase 6: Growth (add one at a time) – built, except Swiggy and Zomato
 Loyalty, central kitchen, attendance and salary, Swiggy and Zomato, offline mode, accounting export, API, more languages.
+
+**Built:**
+- **Loyalty.** Points per ₹100, by phone number, counted when the order is paid and taken back with a refund. Used as a discount before tax.
+- **Attendance and salary.** Clock in and out, corrections by a manager, monthly, daily or hourly pay, advances, salary slips.
+- **Accounting export.** CSV files and Tally vouchers.
+- **Central kitchen.** Recipes for prepared materials, batches, and transfers between outlets with loss on the way.
+- **API.** Read-only keys for outlets, menu, orders, bills and stock, without guest data.
+- **Languages.** Guest pages in English and Hindi, ready for more.
+- **Offline mode.** Staff keep taking orders; they are sent once when the connection is back.
+
+**Not built: Swiggy and Zomato.** Both only give access to approved partners. It needs a contract and test accounts from each of them. Until then their orders are entered by hand.
+
+Needed before launch:
+1. An accountant tries the Tally file on a copy of a real company.
+2. A Hindi speaker reads the guest pages.
+3. Offline mode is tried on the restaurant's own tablets, on the live website.
+
+Not built: PF, ESI, tax and bank transfer for salaries, shift planning, offline bills, payments and kitchen screen, staff pages in other languages, an API that can change data.
 
 **Why this order:** materials need reliable orders and outlets, so they follow phase 1. Suppliers need purchase orders and active restaurants, so they follow phases 2 and 3. If you want paying customers sooner, phase 3 can move before phase 2.
 

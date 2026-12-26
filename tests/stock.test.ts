@@ -16,7 +16,7 @@ import {
 } from "@/db/queries/stock";
 import { decideStockCount, getStockCount, getStockCounts, submitStockCount } from "@/db/queries/stock-counts";
 import { businessDate } from "@/db/tx";
-import { issue, lineAmount, receive, relatedUnits, replay, to4, type StockUnit } from "@/lib/stock";
+import { issue, lineAmount, receive, relatedUnits, replay, to4, type StockKind, type StockUnit } from "@/lib/stock";
 import { makeDish, makeOutlet, makeRestaurant } from "./helpers";
 
 const TZ = "Asia/Kolkata";
@@ -71,7 +71,7 @@ describe("stock arithmetic", () => {
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     let level = { quantity: 0, value: 0, unitCost: 0 };
     let [quantity, value] = [0, 0];
-    const log: { kind: string; quantity: number; value: number }[] = [];
+    const log: { kind: StockKind; quantity: number; value: number }[] = [];
     for (let i = 0; i < 5000; i++) {
       const q = 1 + Math.floor(random() * 50_000);
       if (random() < 0.4) {

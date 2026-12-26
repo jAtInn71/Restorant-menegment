@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { isOnTeam } from "@/db/queries/memberships";
 import { auth } from "@/lib/auth";
 import { findTenant, getTenantBySlug } from "@/lib/tenant-context";
-import { getContrastColor } from "@/lib/utils";
+import { DEFAULT_BRAND_COLOR, getContrastColor } from "@/lib/utils";
 
 export default async function TenantLayout({
   children,
@@ -21,7 +21,7 @@ export default async function TenantLayout({
     notFound();
   }
 
-  const accent = tenant.brandColor || "#4f46e5";
+  const accent = tenant.brandColor || DEFAULT_BRAND_COLOR;
   const style = {
     "--tenant-accent": accent,
     "--tenant-accent-foreground": getContrastColor(accent),

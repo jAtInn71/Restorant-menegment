@@ -64,6 +64,13 @@
       "when": 1798177669922,
       "tag": "0008_supplier_network",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798194404111,
+      "tag": "0009_growth",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,7 @@ import { requirePermission } from "@/lib/tenant-context";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { SettingsForm } from "@/app/[tenantSlug]/owner/settings/settings-form";
+import { DEFAULT_BRAND_COLOR } from "@/lib/utils";
 
 export default async function SettingsPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
   const { tenantSlug } = await params;
@@ -23,7 +24,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
               name: tenant.name,
               address: tenant.address ?? "",
               phone: tenant.phone ?? "",
-              brandColor: tenant.brandColor || "#4f46e5",
+              brandColor: tenant.brandColor || DEFAULT_BRAND_COLOR,
               taxPercent: String(Number((Number(tenant.taxRate) * 100).toFixed(2))),
               timezone: tenant.timezone,
               legalName: tenant.legalName ?? "",

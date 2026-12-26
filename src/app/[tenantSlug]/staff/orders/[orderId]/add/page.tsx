@@ -32,6 +32,7 @@ export default async function AddItemsPage({
         currency={tenant.currency}
         ask={null}
         orderBase={orderBase}
+        waiting={{ tenantSlug, outletId: outlet.id, label: orderLabel(order), order: { orderId } }}
         send={async (_guest, lines, requestKey) => {
           "use server";
           return addStaffItems(tenantSlug, outlet.id, orderId, lines, requestKey);

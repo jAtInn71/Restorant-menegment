@@ -152,6 +152,17 @@ export async function saveMenuItem(
   });
 }
 
+/** Returns the address of the photo it replaces, so that the old file can go. */
+export async function setMenuItemPhoto(tenantId: string, itemId: string, imageUrl: string) {
+  return db.transaction(async (tx) => {
+    const mine = and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, itemId));
+    const [item] = await tx.select({ imageUrl: menuItems.imageUrl }).from(menuItems).where(mine).for("update");
+    if (!item) throw new AppError("This dish was not found");
+    await tx.update(menuItems).set({ imageUrl, updatedAt: new Date() }).where(mine);
+    return item.imageUrl;
+  });
+}
+
 export async function deleteMenuItem(tenantId: string, itemId: string) {
   await db.delete(menuItems).where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, itemId)));
 }

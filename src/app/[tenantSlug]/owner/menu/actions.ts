@@ -17,8 +17,10 @@ import {
   getMenuItemById,
   saveMenuItem,
   saveModifierGroup,
+  setMenuItemPhoto,
 } from "@/db/queries/menu";
 import { runAction } from "@/lib/run-action";
+import { AppError } from "@/lib/errors";
 import { isUuid } from "@/lib/utils";
 import { saveMenuImage, deleteMenuImage } from "@/lib/storage";
 import type { FormActionState } from "@/lib/action-state";
@@ -96,6 +98,32 @@ export async function createItem(tenantSlug: string, _prev: FormActionState, for
 
 export async function updateItem(tenantSlug: string, itemId: string, _prev: FormActionState, formData: FormData) {
   return saveItem(tenantSlug, itemId, formData);
+}
+
+/** Replaces only the photo of a dish, straight from the menu list. */
+export async function changePhoto(tenantSlug: string, itemId: string, formData: FormData): Promise<FormActionState> {
+  let tenant!: Tenant;
+  const access = await runAction(async () => {
+    ({ tenant } = await requireChange(tenantSlug, "menu"));
+    if (!isUuid(itemId)) throw new AppError("This dish was not found");
+  });
+  if (access.error) return access;
+  const image = formData.get("image");
+  if (!(image instanceof File) || image.size === 0) return { error: "Choose a photo" };
+  let imageUrl: string;
+  try {
+    imageUrl = await saveMenuImage(tenant.id, image);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Could not save image" };
+  }
+  const result = await runAction(async () => {
+    const old = await setMenuItemPhoto(tenant.id, itemId, imageUrl);
+    if (old) await deleteMenuImage(old);
+  });
+  // The dish was deleted meanwhile: do not leave its photo behind.
+  if (result.error) await deleteMenuImage(imageUrl);
+  else revalidatePath(`/${tenantSlug}`, "layout");
+  return result;
 }
 
 export async function saveGroup(

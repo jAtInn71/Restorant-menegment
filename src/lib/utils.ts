@@ -21,3 +21,6 @@ export function getContrastColor(hex: string): string {
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.6 ? "#0f172a" : "#ffffff";
 }
+
+/** Used until a restaurant picks its own colour. The same as --tenant-accent in globals.css. */
+export const DEFAULT_BRAND_COLOR = "#14614a";

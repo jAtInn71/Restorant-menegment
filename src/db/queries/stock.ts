@@ -18,6 +18,7 @@ import { getMaterialUnits } from "@/db/queries/materials";
 import { lockRequest, type Actor, type Tx } from "@/db/tx";
 import { AppError } from "@/lib/errors";
 import {
+  bringsValue,
   from4,
   issue,
   receive,
@@ -86,15 +87,15 @@ const movement = (actor: Actor, change: Omit<Change, "kind" | "value"> & { kind:
   value: from4(change.value),
 });
 
-/** The only way stock changes: adds ledger lines and moves the balances with them. */
+/** The only way stock changes: adds ledger lines, moves the balances with them, and returns the lines. */
 export async function applyStock(tx: Tx, actor: Actor, changes: Change[]) {
   const real = changes.filter((c) => c.quantity !== 0);
-  if (real.length === 0) return;
+  if (real.length === 0) return [];
   const levels = await lockLevels(tx, actor.outletId, real.map((c) => c.materialId));
   const rows: NewMovement[] = [];
   for (const change of real) {
     const before = levels.get(change.materialId)!;
-    const priced = change.kind === "opening" || change.kind === "purchase";
+    const priced = bringsValue(change.kind, change.quantity);
     // Goods put back keep the value they left with, unless stock is below zero and has no average to join.
     if (change.value !== undefined && (priced || before.quantity >= 0)) {
       const { level, correction } = receive(before, change.quantity, change.value);
@@ -109,6 +110,7 @@ export async function applyStock(tx: Tx, actor: Actor, changes: Change[]) {
   }
   await tx.insert(stockMovements).values(rows);
   for (const [materialId, level] of levels) await saveLevel(tx, actor.outletId, materialId, level);
+  return rows;
 }
 
 const costCorrection = (actor: Actor, cause: Pick<Change, "materialId" | "sourceKey" | "sourceId">, value: number) =>
@@ -403,7 +405,7 @@ export async function setOpeningStock(actor: Actor, materialId: string, quantity
         and(
           eq(stockMovements.outletId, actor.outletId),
           eq(stockMovements.materialId, materialId),
-          inArray(stockMovements.kind, ["opening", "purchase", "count"]),
+          inArray(stockMovements.kind, ["opening", "purchase", "count", "transfer_in", "made"]),
         ),
       )
       .limit(1);
@@ -538,6 +540,7 @@ export async function getStockReport(outletId: string, { start, end }: StockPeri
       category: materials.category,
       start: group(sql`${stockMovements.createdAt} < ${start}`),
       bought: group(kind("opening", "purchase", "purchase_reversal")),
+      moved: group(kind("transfer_in", "transfer_out", "used", "made")),
       expected: group(kind("sale")),
       waste: group(kind("waste")),
       counted: group(kind("count")),
@@ -573,6 +576,8 @@ export async function getStockReport(outletId: string, { start, end }: StockPeri
       category: row.category,
       start: numbers(row.start),
       bought: numbers(row.bought),
+      /** Sent to or got from other outlets, used in batches or made in them. */
+      moved: numbers(row.moved),
       expected,
       waste,
       unexplained,

@@ -7,6 +7,7 @@ import {
   startPaymentAction,
   testPaymentAction,
 } from "@/app/[tenantSlug]/(customer)/orders/[orderId]/actions";
+import { useText } from "@/components/language";
 import { ActionForm } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
 import { openRazorpay } from "@/lib/razorpay-window";
@@ -26,12 +27,13 @@ export function PayOnline({
   name: string;
   phone: string;
 }) {
+  const { t, any } = useText();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
 
   if (mode === "test") {
-    return <ActionForm action={testPaymentAction.bind(null, tenantSlug, orderId)} submit={`Pay ${amount} (test, no real money)`} />;
+    return <ActionForm action={testPaymentAction.bind(null, tenantSlug, orderId)} submit={t("Pay {amount} (test, no real money)", { amount })} />;
   }
 
   async function pay() {
@@ -65,11 +67,11 @@ export function PayOnline({
   return (
     <>
       <Button type="button" size="lg" onClick={pay} disabled={busy}>
-        {busy ? "Please wait..." : `Pay ${amount} now`}
+        {busy ? t("Please wait...") : t("Pay {amount} now", { amount })}
       </Button>
       {message && (
         <p role="alert" className="text-red-700">
-          {message}
+          {any(message)}
         </p>
       )}
     </>

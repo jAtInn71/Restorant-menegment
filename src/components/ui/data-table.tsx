@@ -16,10 +16,10 @@ export interface DataTableProps<T> {
 
 export function DataTable<T>({ columns, rows, rowKey, className }: DataTableProps<T>) {
   return (
-    <div className={cn("overflow-x-auto rounded-[var(--radius-lg)] border border-slate-200 bg-white", className)}>
+    <div className={cn("card-shadow overflow-x-auto rounded-[var(--radius-lg)] border border-slate-200 bg-white", className)}>
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+          <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-medium text-slate-500">
             {columns.map((col, i) => (
               <th key={i} className={cn("px-4 py-3", col.className)}>
                 {col.header}

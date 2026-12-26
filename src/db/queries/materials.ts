@@ -44,6 +44,7 @@ async function isInUse(tx: Pick<Tx, "execute">, materialId: string) {
       OR EXISTS (SELECT 1 FROM recipe_lines WHERE material_id = ${materialId})
       OR EXISTS (SELECT 1 FROM purchase_order_lines WHERE material_id = ${materialId})
       OR EXISTS (SELECT 1 FROM goods_receipt_lines WHERE material_id = ${materialId})
+      OR EXISTS (SELECT 1 FROM batch_lines WHERE material_id = ${materialId} OR output_id = ${materialId})
       OR EXISTS (SELECT 1 FROM supplier_materials WHERE material_id = ${materialId}) AS used`);
   return Boolean(rows[0].used);
 }

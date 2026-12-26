@@ -13,7 +13,7 @@ import {
 import { assignDriver, dispatchDelivery, finishDelivery } from "@/db/queries/deliveries";
 import { refundOnlinePayment } from "@/db/queries/guest-payments";
 import { acknowledgeTicket } from "@/db/queries/kitchen";
-import { addItems, advanceItems, cancelOrder, createOrder, setDiscount, voidItem } from "@/db/queries/orders";
+import { addItems, advanceItems, applyPoints, cancelOrder, createOrder, setDiscount, setGuest, voidItem } from "@/db/queries/orders";
 import { closeShift, openShift } from "@/db/queries/shifts";
 import { updateTableStatus } from "@/db/queries/tables";
 import type { FormActionState } from "@/lib/action-state";
@@ -26,12 +26,14 @@ import {
   closeShiftSchema,
   discountSchema,
   flattenZodErrors,
+  guestSchema,
   newStaffOrderSchema,
   openShiftSchema,
   paymentSchema,
   reasonFormSchema,
   refundOnlineSchema,
   refundSchema,
+  usePointsSchema,
   voidItemSchema,
   type CartLine,
 } from "@/lib/validation";
@@ -167,6 +169,14 @@ export async function discountAction(
 
 export async function removeDiscount(slug: string, outletId: string, orderId: string): Promise<FormActionState> {
   return perform(slug, "takePayment", outletId, ({ actor }) => setDiscount(actor, orderId, null), FINISHING);
+}
+
+export async function setGuestAction(slug: string, outletId: string, orderId: string, _prev: FormActionState, formData: FormData) {
+  return submit(slug, "takeOrders", outletId, guestSchema, formData, ({ actor }, data) => setGuest(actor, orderId, data), FINISHING);
+}
+
+export async function usePointsAction(slug: string, outletId: string, orderId: string, _prev: FormActionState, formData: FormData) {
+  return submit(slug, "takePayment", outletId, usePointsSchema, formData, ({ actor }, data) => applyPoints(actor, orderId, data.points), FINISHING);
 }
 
 export async function setTableStatus(

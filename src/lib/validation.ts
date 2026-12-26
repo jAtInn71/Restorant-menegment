@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_ITEM_QUANTITY } from "@/lib/cart-limits";
 import { isDay } from "@/lib/day";
+import { ATTENDANCE_STATUSES, PAY_TYPES } from "@/lib/payroll";
 import { reachesAllOutlets, STAFF_ROLES } from "@/lib/permissions";
 import { DOCUMENT_KINDS, MODULES, PLATFORM_ROLES } from "@/lib/platform";
 import { STATES } from "@/lib/states";
@@ -234,6 +235,26 @@ export const recipeSchema = z.object({
   ),
 });
 
+export const batchRecipeSchema = recipeSchema.extend({ batchSize: positiveAmount() });
+export const batchSchema = z.object({ quantity: positiveAmount(), requestKey: requestKeySchema });
+export const transferSchema = z.object({
+  toOutletId: z.string().uuid("Choose an outlet"),
+  note: optionalText(300),
+  lines: jsonRows(
+    z
+      .array(z.object({ materialId: materialIdSchema, unit: unitSchema, quantity: positiveAmount() }))
+      .min(1, "Add at least one material")
+      .max(200)
+      .refine(oncePerMaterial, "A material is in the list twice"),
+  ),
+  requestKey: requestKeySchema,
+});
+/** Quantities here come from the app with four decimals, so they are not the usual typed amounts. */
+export const receiveTransferSchema = z
+  .array(z.object({ materialId: materialIdSchema, quantity: z.string().trim().regex(/^\d+(\.\d{1,4})?$/, "Enter how much arrived, 0 if nothing").transform(Number) }))
+  .min(1)
+  .max(200);
+
 export const supplierSchema = z.object({
   name: z.string().trim().min(1, "Supplier name is required").max(100),
   contactName: optionalText(80),
@@ -311,6 +332,84 @@ export const stockCountSchema = z.object({
   ),
 });
 
+// ============ Loyalty ============
+
+export const loyaltyRulesSchema = z.object({
+  loyaltyEarn: z.coerce.number().int().min(0).max(100, "Use 100 points or fewer"),
+  loyaltyPointValue: rupees(1000).transform((n) => n.toFixed(2)),
+  loyaltyMinPoints: z.coerce.number().int().min(1).max(100_000),
+});
+export const adjustPointsSchema = z.object({
+  phone: loosePhoneSchema,
+  points: z.coerce.number().int().min(-1_000_000).max(1_000_000).refine((n) => n !== 0, "Enter a number of points"),
+  note: reasonSchema,
+});
+export const guestSchema = z.object({
+  name: optionalText(80),
+  phone: z.literal("").transform(() => null).or(loosePhoneSchema),
+});
+export const usePointsSchema = z.object({ points: z.coerce.number().int().min(0).max(100_000_000) });
+
+export const apiKeySchema = z.object({ name: z.string().trim().min(1, "Give the key a name").max(60) });
+
+// ============ Attendance and salary ============
+
+const requiredDay = z.string().refine((s) => isDay(s), "Enter a valid date");
+export const monthSchema = z.string().refine((s) => isDay(s) && s.endsWith("-01"), "Choose a month");
+export const employeeSchema = z
+  .object({
+    name: z.string().trim().min(1, "Name is required").max(80),
+    phone: z.literal("").transform(() => null).or(loosePhoneSchema),
+    job: optionalText(60),
+    payType: z.enum(PAY_TYPES),
+    payRate: rupees().refine((n) => n > 0, "Enter the pay").transform((n) => n.toFixed(2)),
+    joinedOn: requiredDay,
+    leftOn: daySchema,
+    userId: z.literal("").transform(() => null).or(z.string().uuid()),
+  })
+  .refine((e) => !e.leftOn || e.leftOn >= e.joinedOn, { path: ["leftOn"], message: "The last day is before the first day" });
+/** "8", "7.5" or "7:30"; empty when nobody wrote hours down. */
+const hoursSchema = z
+  .string()
+  .trim()
+  .transform((s, ctx) => {
+    if (s === "") return null;
+    const clock = /^(\d{1,2}):([0-5]\d)$/.exec(s);
+    const minutes = clock ? Number(clock[1]) * 60 + Number(clock[2]) : /^\d{1,2}(\.\d{1,2})?$/.test(s) ? Math.round(Number(s) * 60) : NaN;
+    if (!(minutes <= 1440)) {
+      ctx.addIssue({ code: "custom", message: "Enter hours such as 8, 7.5 or 7:30" });
+      return z.NEVER;
+    }
+    return minutes;
+  });
+export const attendanceSchema = z.object({
+  day: requiredDay,
+  marks: z
+    .array(
+      z.object({
+        employeeId: z.string().uuid(),
+        status: z.literal("").transform(() => null).or(z.enum(ATTENDANCE_STATUSES)),
+        minutes: hoursSchema,
+      }),
+    )
+    .max(1000),
+});
+export const advanceSchema = z.object({
+  amount: rupees().refine((n) => n > 0, "Enter more than 0"),
+  paidOn: requiredDay,
+  note: optionalText(200),
+  requestKey: requestKeySchema,
+});
+export const salarySchema = z.object({
+  earned: rupees(),
+  extra: rupees(),
+  deduction: rupees(),
+  advance: rupees(),
+  method: z.enum(["cash", "upi", "bank"]),
+  paidOn: requiredDay,
+  note: optionalText(200),
+});
+
 /** Cart contents arrive from the browser, so quantities must never be trusted. */
 export const cartLinesSchema = z
   .array(
@@ -329,6 +428,23 @@ export const cartLinesSchema = z
   .min(1)
   .max(100);
 export type CartLine = z.input<typeof cartLinesSchema>[number];
+/** An order a device kept while it was offline. What is in it is checked again like any other order. */
+export const waitingOrderSchema = z.object({
+  key: z.string().min(16).max(100),
+  outletId: z.string().uuid(),
+  order: z.union([
+    z.object({ orderId: z.string().uuid() }),
+    z.object({ orderType: z.enum(["dine_in", "takeaway", "delivery"]), tableId: z.string().uuid().optional() }),
+  ]),
+  guest: z.object({
+    guestCount: z.number().optional(),
+    guestName: z.string().optional(),
+    guestPhone: z.string().optional(),
+    areaId: z.string().optional(),
+    address: z.string().optional(),
+  }),
+  lines: cartLinesSchema,
+});
 
 const guestNameSchema = z.string().trim().min(1, "Name is required").max(80);
 export const guestCheckoutSchema = z.discriminatedUnion("orderType", [

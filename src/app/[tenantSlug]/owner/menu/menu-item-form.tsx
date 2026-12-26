@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { FormField } from "@/components/ui/form-field";
 import { FieldError, Input, Textarea } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormActionState } from "@/lib/action-state";
+import { PhotoField } from "@/app/[tenantSlug]/owner/menu/photo-field";
 import { OptionRows } from "@/app/[tenantSlug]/owner/menu/option-rows";
 import { Select } from "@/components/ui/select";
 import type { MenuItemWithOptions, ModifierGroup } from "@/db/queries/menu";
@@ -25,11 +26,11 @@ export function MenuItemForm({
   item?: MenuItemWithOptions;
 }) {
   const [state, formAction, pending] = useActionState(action, initialState);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [removeImage, setRemoveImage] = useState(false);
 
   return (
-    <form onSubmit={submitWithoutReset(formAction)} className="flex max-w-lg flex-col gap-4">
+    <form onSubmit={submitWithoutReset(formAction)} className="grid max-w-4xl items-start gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <PhotoField current={item?.imageUrl} error={state?.fieldErrors?.image} />
+      <div className="flex min-w-0 flex-col gap-4">
       <FormField label="Name" htmlFor="name" error={state?.fieldErrors?.name}>
         <Input id="name" name="name" defaultValue={item?.name} required />
       </FormField>
@@ -82,42 +83,6 @@ export function MenuItemForm({
           defaultValue={item?.taxRate ? String(Number((Number(item.taxRate) * 100).toFixed(2))) : ""}
         />
       </FormField>
-      <FormField label="Photo" htmlFor="image" error={state?.fieldErrors?.image}>
-        <div className="flex flex-col gap-2">
-          {(preview || (item?.imageUrl && !removeImage)) && (
-            // eslint-disable-next-line @next/next/no-img-element -- local preview/upload, not eligible for next/image remotePatterns
-            <img
-              src={preview ?? item?.imageUrl ?? ""}
-              alt="Dish preview"
-              className="h-32 w-32 rounded-[var(--radius-md)] object-cover"
-            />
-          )}
-          <input
-            id="image"
-            name="image"
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              setPreview(file ? URL.createObjectURL(file) : null);
-              if (file) setRemoveImage(false);
-            }}
-            className="text-sm text-slate-700 file:mr-3 file:rounded-[var(--radius-md)] file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-slate-700 hover:file:bg-slate-200"
-          />
-          {item?.imageUrl && (
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                name="removeImage"
-                checked={removeImage}
-                onChange={(e) => setRemoveImage(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300"
-              />
-              Remove current photo
-            </label>
-          )}
-        </div>
-      </FormField>
       <div className="flex gap-6">
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" name="isVeg" defaultChecked={item?.isVeg ?? false} className="h-4 w-4 rounded border-slate-300" />
@@ -135,6 +100,7 @@ export function MenuItemForm({
       </div>
       {state?.error && <p className="text-sm text-red-600">{state.error}</p>}
       <SubmitButton pending={pending}>{item ? "Save changes" : "Add dish"}</SubmitButton>
+      </div>
     </form>
   );
 }

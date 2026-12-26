@@ -41,7 +41,7 @@ export default async function MaterialPage({
       before: /^\d{1,15}$/.test(before ?? "") ? Number(before) : undefined,
       limit: PAGE + 1,
     }),
-    getMovements(outlet.id, { materialId, kinds: ["opening", "purchase", "count"], limit: 1 }),
+    getMovements(outlet.id, { materialId, kinds: ["opening", "purchase", "count", "transfer_in", "made"], limit: 1 }),
   ]);
   const stock = all.find((m) => m.id === materialId)!;
   const shown = movements.slice(0, PAGE);

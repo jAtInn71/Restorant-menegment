@@ -9,6 +9,9 @@ import { generateBillPdf } from "@/lib/pdf";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/demo/owner" }));
 vi.mock("@/app/(auth)/actions", () => ({ logoutAction: async () => {} }));
+const guest = vi.hoisted(() => ({ language: undefined as string | undefined }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => guest.language && { value: guest.language } }) }));
+vi.mock("@/app/[tenantSlug]/(customer)/actions", () => ({ setLanguageAction: async () => {} }));
 vi.mock("@/components/cart/cart-count-badge", () => ({ CartCountBadge: () => null }));
 
 it("shows every dashboard link and logout on phones as well as desktops", () => {
@@ -25,11 +28,17 @@ it("shows every dashboard link and logout on phones as well as desktops", () => 
   }
 });
 
-it("offers logout to logged-in customers only", () => {
-  const render = (isLoggedIn: boolean) =>
-    renderToStaticMarkup(<PublicHeader tenantName="Demo" tenantSlug="demo" isLoggedIn={isLoggedIn} takesBookings={false} canLogIn={false} />);
-  expect(render(true)).toContain("Log out");
-  expect(render(false)).not.toContain("Log out");
+it("offers logout to logged-in customers only, in the guest's language", async () => {
+  const render = async (isLoggedIn: boolean) =>
+    renderToStaticMarkup(await PublicHeader({ tenantName: "Demo", tenantSlug: "demo", isLoggedIn, takesBookings: false, canLogIn: false }));
+  expect(await render(true)).toContain("Log out");
+  expect(await render(false)).not.toContain("Log out");
+  expect(await render(true)).toContain("हिन्दी");
+  guest.language = "hi";
+  expect(await render(true)).toContain("लॉग आउट");
+  expect(await render(true)).toContain("English");
+  guest.language = "nonsense";
+  expect(await render(true)).toContain("Log out");
 });
 
 it("prints every line of the PDF bill with legible rupee amounts, over several pages if needed", async () => {

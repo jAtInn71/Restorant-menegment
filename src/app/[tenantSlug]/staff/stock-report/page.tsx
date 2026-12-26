@@ -97,6 +97,7 @@ export default async function StockReportPage({
                 },
                 { header: "Start", cell: quantity((r) => r.start.quantity) },
                 { header: "Bought", cell: quantity((r) => r.bought.quantity) },
+                { header: "Transfers, batches", cell: quantity((r) => r.moved.quantity) },
                 { header: "Expected use", cell: quantity((r) => r.expected.quantity) },
                 { header: "Waste", cell: quantity((r) => r.waste.quantity) },
                 { header: "Actual use", cell: quantity((r) => r.actual.quantity) },

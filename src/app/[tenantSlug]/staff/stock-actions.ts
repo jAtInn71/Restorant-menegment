@@ -1,6 +1,14 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import {
+  cancelTransfer,
+  makeBatch,
+  receiveTransfer,
+  saveBatchRecipe,
+  sendTransfer,
+  undoBatch,
+} from "@/db/queries/central-kitchen";
 import { saveMaterial, saveStockLevels } from "@/db/queries/materials";
 import {
   approvePurchaseOrder,
@@ -17,15 +25,20 @@ import { decideStockCount, submitStockCount } from "@/db/queries/stock-counts";
 import type { FormActionState } from "@/lib/action-state";
 import { perform, submit } from "@/lib/staff-action";
 import {
+  batchRecipeSchema,
+  batchSchema,
+  flattenZodErrors,
   materialSchema,
   openingStockSchema,
   purchaseOrderSchema,
   reasonFormSchema,
   receiptSchema,
+  receiveTransferSchema,
   recipeSchema,
   stockCountSchema,
   stockLevelsSchema,
   supplierSchema,
+  transferSchema,
   wasteSchema,
 } from "@/lib/validation";
 
@@ -65,6 +78,48 @@ export async function saveRecipeAction(
   return submit(slug, "recipes", outletId, recipeSchema, form, ({ actor }, data) =>
     saveRecipe(actor, kind, targetId, data.lines),
   );
+}
+
+// ============ Central kitchen ============
+
+export async function saveBatchRecipeAction(slug: string, outletId: string, materialId: string, _: Prev, form: FormData) {
+  const result = await submit(slug, "recipes", outletId, batchRecipeSchema, form, ({ actor }, data) => saveBatchRecipe(actor, materialId, data));
+  if (result?.ok) redirect(`/${slug}/staff/batches`);
+  return result;
+}
+
+export async function removeBatchRecipeAction(slug: string, outletId: string, materialId: string): Promise<FormActionState> {
+  const result = await perform(slug, "recipes", outletId, ({ actor }) => saveBatchRecipe(actor, materialId, null));
+  if (result?.ok) redirect(`/${slug}/staff/batches`);
+  return result;
+}
+
+export async function makeBatchAction(slug: string, outletId: string, materialId: string, _: Prev, form: FormData) {
+  return submit(slug, "makeBatches", outletId, batchSchema, form, ({ actor }, data) => makeBatch(actor, { ...data, materialId }));
+}
+
+export async function undoBatchAction(slug: string, outletId: string, batchId: string): Promise<FormActionState> {
+  return perform(slug, "approveStock", outletId, ({ actor }) => undoBatch(actor, batchId));
+}
+
+export async function sendTransferAction(slug: string, outletId: string, _: Prev, form: FormData) {
+  let id = "";
+  const result = await submit(slug, "manageStock", outletId, transferSchema, form, async ({ tenant, actor }, data) => {
+    id = (await sendTransfer(tenant.timezone, actor, data)).id;
+  });
+  if (result?.ok) redirect(`/${slug}/staff/transfers/${id}`);
+  return result;
+}
+
+export async function receiveTransferAction(slug: string, outletId: string, transferId: string, _: Prev, form: FormData): Promise<FormActionState> {
+  const quantities = form.getAll("quantity");
+  const parsed = receiveTransferSchema.safeParse(form.getAll("materialId").map((materialId, i) => ({ materialId, quantity: quantities[i] })));
+  if (!parsed.success) return { fieldErrors: flattenZodErrors(parsed.error) };
+  return perform(slug, "manageStock", outletId, ({ actor }) => receiveTransfer(actor, transferId, parsed.data));
+}
+
+export async function cancelTransferAction(slug: string, outletId: string, transferId: string): Promise<FormActionState> {
+  return perform(slug, "manageStock", outletId, ({ actor }) => cancelTransfer(actor, transferId));
 }
 
 // ============ Suppliers and purchases ============

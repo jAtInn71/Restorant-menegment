@@ -42,8 +42,16 @@ const GRANTS = {
   /** Materials, suppliers, purchase orders, goods received and stock counts. */
   manageStock: ["owner", "manager", "storekeeper"],
   recordWaste: ["owner", "manager", "storekeeper", "kitchen"],
+  /** Cook prepared materials, such as gravy, for later. */
+  makeBatches: ["owner", "manager", "storekeeper", "kitchen"],
   /** Approve purchase orders and stock counts; undo receipts and waste entries. */
   approveStock: ["owner", "manager"],
+  /** Clock in and out, and see your own days. */
+  clock: [...STAFF_ROLES],
+  /** Write down who worked, for the whole outlet. */
+  attendance: ["owner", "manager"],
+  /** What people earn, advances and paid salaries. */
+  payroll: ["owner", "accountant"],
   /** What connected suppliers are owed, and writing down payments to them. */
   paySuppliers: ["owner", "manager", "accountant"],
 } satisfies Record<string, StaffRole[]>;
@@ -56,6 +64,7 @@ const NEEDS_MODULE: Partial<Record<Permission, Module>> = {
   viewStock: "materials",
   manageStock: "materials",
   recordWaste: "materials",
+  makeBatches: "materials",
   approveStock: "materials",
   paySuppliers: "materials",
 };

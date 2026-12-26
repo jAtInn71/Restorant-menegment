@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, type ReactNode } from "react";
 import { unstable_rethrow } from "next/navigation";
+import { useText } from "@/components/language";
 import type { ButtonProps } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormActionState } from "@/lib/action-state";
@@ -29,6 +30,7 @@ export function ActionForm({
   confirm?: string;
   successMessage?: string;
 } & Pick<ButtonProps, "variant" | "size" | "className" | "disabled">) {
+  const { any } = useText();
   const requestKey = useRef<string>(undefined);
   // `pending` disables the button only after a re-render, too late for a fast double tap.
   const busy = useRef(false);
@@ -71,7 +73,7 @@ export function ActionForm({
       {errors.length > 0 && (
         <div role="alert" className="text-sm text-red-600">
           {errors.map((error) => (
-            <p key={error}>{error}</p>
+            <p key={error}>{any(error!)}</p>
           ))}
         </div>
       )}

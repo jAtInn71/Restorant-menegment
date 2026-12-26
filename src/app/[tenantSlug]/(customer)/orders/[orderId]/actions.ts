@@ -3,6 +3,9 @@
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { payTestPayment, settleGuestPayment, startGuestPayment } from "@/db/queries/guest-payments";
+import { applyPoints, getOrderById } from "@/db/queries/orders";
+import { getUser } from "@/db/queries/users";
+import { auth } from "@/lib/auth";
 import { requireLimit } from "@/db/queries/rate-limit";
 import type { FormActionState } from "@/lib/action-state";
 import { clientIp } from "@/lib/client-ip";
@@ -49,6 +52,21 @@ export async function finishPaymentAction(slug: string, orderId: string, payment
 export async function testPaymentAction(slug: string, orderId: string): Promise<FormActionState> {
   return runAction(async () => {
     await payTestPayment(await requireOrderPage(slug, orderId), orderId);
+    revalidatePath(`/${slug}/orders/${orderId}`);
+  });
+}
+
+/** Only the person who proved this phone number can use its points. */
+export async function usePointsAction(slug: string, orderId: string, points: number): Promise<FormActionState> {
+  return runAction(async () => {
+    const tenant = await requireOrderPage(slug, orderId);
+    const session = await auth();
+    const user = session?.user?.id ? await getUser(session.user.id) : null;
+    const found = await getOrderById(tenant.id, orderId);
+    if (!found) throw new AppError("This order was not found");
+    if (!user?.phoneVerified || !user.phone) throw new AppError("Log in with the phone number of this order");
+    if (!Number.isInteger(points) || points < 0) throw new AppError("Enter how many points to use");
+    await applyPoints({ tenantId: tenant.id, outletId: found.order.outletId, userId: user.id }, orderId, points, user.phone);
     revalidatePath(`/${slug}/orders/${orderId}`);
   });
 }

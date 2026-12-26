@@ -10,10 +10,10 @@ export const UNIT_LABELS: Record<StockUnit, string> = {
   ml: "millilitre (ml)",
   pcs: "pieces (pcs)",
 };
-export const WASTE_REASONS = ["expired", "spoiled", "burnt", "spilled", "staff_meal", "returned", "cancelled"] as const;
+export const WASTE_REASONS = ["expired", "spoiled", "burnt", "spilled", "staff_meal", "returned", "cancelled", "transit"] as const;
 export type WasteReason = (typeof WASTE_REASONS)[number];
-/** "cancelled" is set by the app when food was cooked and then cancelled, never chosen by hand. */
-export const CHOOSABLE_REASONS = WASTE_REASONS.filter((r) => r !== "cancelled");
+/** "cancelled" (cooked, then cancelled) and "transit" (missing from a transfer) are set by the app, never chosen by hand. */
+export const CHOOSABLE_REASONS = WASTE_REASONS.filter((r) => r !== "cancelled" && r !== "transit");
 export const REASON_LABELS: Record<WasteReason, string> = {
   expired: "Expired",
   spoiled: "Spoiled",
@@ -22,7 +22,14 @@ export const REASON_LABELS: Record<WasteReason, string> = {
   staff_meal: "Staff meal",
   returned: "Returned by a guest",
   cancelled: "Cooked, then cancelled",
+  transit: "Missing from a transfer",
 };
+
+export const STOCK_KINDS = ["opening", "purchase", "purchase_reversal", "sale", "waste", "count", "cost", "transfer_out", "transfer_in", "used", "made"] as const;
+export type StockKind = (typeof STOCK_KINDS)[number];
+/** Goods that arrive with a value of their own. Everything else moves at the average cost. */
+export const bringsValue = (kind: StockKind, quantity: number) =>
+  quantity > 0 && ["opening", "purchase", "transfer_in", "made"].includes(kind);
 
 const FAMILIES: Partial<Record<StockUnit, number>>[] = [{ kg: 1000, g: 1 }, { l: 1000, ml: 1 }, { pcs: 1 }];
 
@@ -76,12 +83,12 @@ export function issue(level: Level, quantity: number): { level: Level; value: nu
 }
 
 /** What stock would be had these movements been the only ones. Cost corrections are worked out again. */
-export function replay(movements: { kind: string; quantity: number; value: number }[]): Level {
+export function replay(movements: { kind: StockKind; quantity: number; value: number }[]): Level {
   let level = EMPTY_LEVEL;
   for (const m of movements) {
     if (m.kind === "cost" || m.quantity === 0) continue;
     level =
-      m.kind === "opening" || m.kind === "purchase"
+      bringsValue(m.kind, m.quantity)
         ? receive(level, m.quantity, m.value).level
         : issue(level, -m.quantity).level;
   }

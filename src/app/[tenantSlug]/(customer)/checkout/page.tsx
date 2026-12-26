@@ -4,6 +4,7 @@ import { getDeliveryAreas } from "@/db/queries/deliveries";
 import { getLastContact } from "@/db/queries/orders";
 import { getOutlets } from "@/db/queries/outlets";
 import { getUser } from "@/db/queries/users";
+import { getText } from "@/lib/language";
 import { currentTable } from "@/lib/table-cookie";
 import { getTenantAccount, getTenantContext } from "@/lib/tenant-context";
 
@@ -16,7 +17,8 @@ export default async function CheckoutPage({ params }: { params: Promise<{ tenan
   const outlets = (await getOutlets(tenant.id, { onlyActive: true })).filter((o) => o.acceptingOrders);
   const open = seat ? seat.outlet.acceptingOrders : outlets.length > 0;
   if (!open || !(await getTenantAccount(tenant.id)).canChange) {
-    return <EmptyState title="Not taking online orders right now" description="Please order at the counter." />;
+    const { t } = await getText();
+    return <EmptyState title={t("Not taking online orders right now")} description={t("Please order at the counter.")} />;
   }
   const [user, last] = userId ? [await getUser(userId), await getLastContact(tenant.id, userId)] : [null, null];
 

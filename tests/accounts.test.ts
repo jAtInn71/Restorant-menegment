@@ -1,3 +1,4 @@
+import { getMenuItemById, setMenuItemPhoto } from "@/db/queries/menu";
 import { describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -11,7 +12,7 @@ import { createTenant, getTenantById, updateTenantSettings } from "@/db/queries/
 import { getPlans } from "@/db/queries/subscriptions";
 import { createUser, findUserByEmail } from "@/db/queries/users";
 import { loginSchema, signupSchema, tenantSchema, tenantSettingsSchema } from "@/lib/validation";
-import { makeOutlet, makeRestaurant, makeTenant, makeUser } from "./helpers";
+import { makeDish, makeOutlet, makeRestaurant, makeTenant, makeUser } from "./helpers";
 
 type Tenant = typeof tenants.$inferSelect;
 const setRole = (tenant: Tenant, userId: string, role: StaffRole, outletIds: string[] = []) =>
@@ -188,5 +189,18 @@ describe("restaurant settings", () => {
       name: "Cafe", address: null, phone: "9876543210", taxRate: "0.1250", timezone: "Asia/Dubai",
       legalName: null, billFooter: null, cashierDiscountLimit: 5, managerPurchaseLimit: "5000.00", pricesIncludeTax: true, roundOff: true,
     });
+  });
+});
+
+describe("dish photos", () => {
+  it("change only for a dish of the same restaurant, and give back the old photo", async () => {
+    const [mine, other] = [await makeTenant(), await makeTenant()];
+    const dish = await makeDish(mine.id, "100.00", { imageUrl: "/uploads/menu/old.jpg" });
+    const photo = async () => (await getMenuItemById(mine.id, dish.id))?.imageUrl;
+
+    await expect(setMenuItemPhoto(other.id, dish.id, "/uploads/menu/theirs.jpg")).rejects.toThrow("not found");
+    expect(await photo()).toBe("/uploads/menu/old.jpg");
+    expect(await setMenuItemPhoto(mine.id, dish.id, "/uploads/menu/new.jpg")).toBe("/uploads/menu/old.jpg");
+    expect(await photo()).toBe("/uploads/menu/new.jpg");
   });
 });

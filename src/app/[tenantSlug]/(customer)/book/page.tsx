@@ -13,6 +13,7 @@ import { getUser } from "@/db/queries/users";
 import { businessDate } from "@/db/tx";
 import { addDays, isDay } from "@/lib/day";
 import { formatDate } from "@/lib/format";
+import { getText } from "@/lib/language";
 import { getTenantAccount, getTenantContext } from "@/lib/tenant-context";
 
 export default async function BookPage({
@@ -25,9 +26,10 @@ export default async function BookPage({
   const [{ tenantSlug }, wanted] = [await params, await searchParams];
   const { tenant, userId } = await getTenantContext(tenantSlug);
   if (!tenant) return null;
+  const { t, locale } = await getText();
   const outlets = (await getOutlets(tenant.id, { onlyActive: true })).filter((o) => o.takesBookings);
   if (outlets.length === 0 || !(await getTenantAccount(tenant.id)).canChange) {
-    return <EmptyState title="No online bookings right now" description={tenant.phone ? `Please call ${tenant.phone}.` : "Please ask the restaurant."} />;
+    return <EmptyState title={t("No online bookings right now")} description={tenant.phone ? t("Please call {phone}.", { phone: tenant.phone }) : t("Please ask the restaurant.")} />;
   }
 
   const today = businessDate(tenant.timezone);
@@ -40,11 +42,11 @@ export default async function BookPage({
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
-      <PageHeader title="Book a table" description={[outlet.name, outlet.address].filter(Boolean).join(", ")} />
+      <PageHeader title={t("Book a table")} description={[outlet.name, outlet.address].filter(Boolean).join(", ")} />
       <form className="flex flex-wrap items-end gap-3">
         {outlets.length > 1 && (
           <div className="w-full">
-            <FormField label="Outlet" htmlFor="outlet">
+            <FormField label={t("Outlet")} htmlFor="outlet">
               <Select id="outlet" name="outlet" defaultValue={outlet.id}>
                 {outlets.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -55,32 +57,32 @@ export default async function BookPage({
             </FormField>
           </div>
         )}
-        <FormField label="Day" htmlFor="day">
+        <FormField label={t("Day")} htmlFor="day">
           <Input id="day" name="day" type="date" min={today} max={last} defaultValue={day} required />
         </FormField>
-        <FormField label="People" htmlFor="people">
+        <FormField label={t("People")} htmlFor="people">
           <Input id="people" name="people" type="number" min={1} max={100} defaultValue={people} required className="w-24" />
         </FormField>
         <Button type="submit" variant="outline">
-          Show times
+          {t("Show times")}
         </Button>
       </form>
       {slots.length === 0 ? (
-        <EmptyState title="No more times on this day" description="Please choose another day." />
+        <EmptyState title={t("No more times on this day")} description={t("Please choose another day.")} />
       ) : (
         <Card>
           <CardHeader>
             <CardTitle>
-              {formatDate(`${day}T12:00:00Z`, { weekday: "long", year: undefined })}, {people} {people === 1 ? "person" : "people"}
+              {formatDate(`${day}T12:00:00Z`, { weekday: "long", year: undefined }, locale)}, {people === 1 ? t("1 person") : t("{people} people", { people })}
             </CardTitle>
           </CardHeader>
           <CardContent>
             {/* A new day or number of people starts the form again, so an old time is never sent along. */}
-            <ActionForm key={`${outlet.id} ${day} ${people}`} action={bookAction.bind(null, tenantSlug, outlet.id)} submit="Book">
+            <ActionForm key={`${outlet.id} ${day} ${people}`} action={bookAction.bind(null, tenantSlug, outlet.id)} submit={t("Book")}>
               <input type="hidden" name="day" value={day} />
               <input type="hidden" name="partySize" value={people} />
               <fieldset>
-                <legend className="mb-2 text-sm font-medium text-slate-700">Time</legend>
+                <legend className="mb-2 text-sm font-medium text-slate-700">{t("Time")}</legend>
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {slots.map(({ time, free }) => (
                     <label
@@ -89,24 +91,24 @@ export default async function BookPage({
                     >
                       <input type="radio" name="time" value={time} required className="sr-only" />
                       {time}
-                      {!free && <span className="text-xs opacity-80">Waiting list</span>}
+                      {!free && <span className="text-xs opacity-80">{t("Waiting list")}</span>}
                     </label>
                   ))}
                 </div>
               </fieldset>
               {full && (
                 <p className="text-sm text-amber-800">
-                  We have no free table for {people} on this day. You can go on the waiting list, or call us{tenant.phone && ` on ${tenant.phone}`}.
+                  {t("We have no free table for {people} on this day. You can go on the waiting list, or call us.", { people })} {tenant.phone}
                 </p>
               )}
-              <FormField label="Your name" htmlFor="guestName">
+              <FormField label={t("Your name")} htmlFor="guestName">
                 <Input id="guestName" name="guestName" required maxLength={80} autoComplete="name" defaultValue={user?.name ?? ""} />
               </FormField>
-              <FormField label="Phone number" htmlFor="guestPhone">
+              <FormField label={t("Phone number")} htmlFor="guestPhone">
                 <Input id="guestPhone" name="guestPhone" type="tel" required autoComplete="tel-national" placeholder="9876543210" defaultValue={user?.phone ?? ""} />
               </FormField>
-              <FormField label="Anything we should know? (optional)" htmlFor="note">
-                <Input id="note" name="note" maxLength={200} placeholder="Birthday, high chair" />
+              <FormField label={t("Anything we should know? (optional)")} htmlFor="note">
+                <Input id="note" name="note" maxLength={200} placeholder={t("Birthday, high chair")} />
               </FormField>
             </ActionForm>
           </CardContent>

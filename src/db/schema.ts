@@ -20,7 +20,8 @@ import type { AdapterAccountType } from "next-auth/adapters";
 import { MESSAGE_KINDS } from "@/lib/message-texts";
 import type { TaxLine } from "@/lib/money";
 import { DOCUMENT_KINDS, MODULES, PLATFORM_ROLES } from "@/lib/platform";
-import { STOCK_UNITS, WASTE_REASONS } from "@/lib/stock";
+import { STOCK_KINDS, STOCK_UNITS, WASTE_REASONS } from "@/lib/stock";
+import { ATTENDANCE_STATUSES, PAY_TYPES, type SalaryDetails } from "@/lib/payroll";
 import { SUPPLIER_PAYMENT_METHODS, SUPPLIER_ROLES } from "@/lib/supplier";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
@@ -55,6 +56,11 @@ export const tenants = pgTable("tenants", {
   cashierDiscountLimit: integer("cashier_discount_limit").notNull().default(10),
   // Managers may approve purchase orders up to this amount; more needs an owner.
   managerPurchaseLimit: money("manager_purchase_limit").notNull().default("10000"),
+  // Loyalty points a guest gets for every 100 paid; 0 means the programme is off.
+  loyaltyEarn: integer("loyalty_earn").notNull().default(0),
+  // What one point is worth when a guest uses it.
+  loyaltyPointValue: money("loyalty_point_value").notNull().default("1"),
+  loyaltyMinPoints: integer("loyalty_min_points").notNull().default(1),
   // Our own check of the business papers. A new restaurant can work while it waits.
   approval: text("approval", { enum: ["applied", "approved", "rejected"] }).notNull().default("applied"),
   approvalNote: text("approval_note"),
@@ -259,7 +265,7 @@ export const outletCounters = pgTable(
     outletId: uuid("outlet_id")
       .notNull()
       .references(() => outlets.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["ticket", "bill", "credit", "order", "receipt"] }).notNull(),
+    kind: text("kind", { enum: ["ticket", "bill", "credit", "order", "receipt", "transfer"] }).notNull(),
     period: text("period").notNull(),
     lastNumber: integer("last_number").notNull(),
   },
@@ -435,6 +441,9 @@ export const orders = pgTable(
     discountType: text("discount_type", { enum: ["amount", "percent"] }),
     discountValue: money("discount_value"),
     discountReason: text("discount_reason"),
+    // Points used on this order. They are given as its discount, so tax is worked out on the lower price.
+    loyaltyPoints: integer("loyalty_points").notNull().default(0),
+    loyaltyEarn: integer("loyalty_earn").notNull().default(0),
     // Kept in step with order_items by recalculateOrder().
     discount: money("discount").notNull().default("0"),
     roundOff: money("round_off").notNull().default("0"),
@@ -812,6 +821,8 @@ export const materials = pgTable(
     // Stock is kept and costed in this unit. Fixed once the material is in use.
     unit: text("unit", { enum: STOCK_UNITS }).notNull(),
     storagePlace: text("storage_place"),
+    // Set for things the kitchen makes itself, such as gravy: how much one batch gives.
+    batchSize: stock("batch_size"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -867,6 +878,8 @@ export const outletMaterialSettings = pgTable(
  * - sale: used by an order according to the recipe
  * - waste: thrown away, or cooked and then cancelled
  * - count: difference found by a stock count
+ * - transfer_out, transfer_in: sent to and received from another outlet
+ * - used, made: what a batch took, and the prepared material it gave
  * - cost: no quantity; corrects the value once the real price is known
  */
 export const stockMovements = pgTable(
@@ -879,7 +892,7 @@ export const stockMovements = pgTable(
     outletId: outletId(),
     materialId: materialId(),
     kind: text("kind", {
-      enum: ["opening", "purchase", "purchase_reversal", "sale", "waste", "count", "cost"],
+      enum: STOCK_KINDS,
     }).notNull(),
     // Both signed: plus comes in, minus goes out.
     quantity: stock("quantity").notNull(),
@@ -1876,3 +1889,252 @@ export const jobRuns = pgTable("job_runs", {
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   lastError: text("last_error"),
 });
+
+// ============ Loyalty ============
+
+/**
+ * Points of guests, known by phone number. Rows are only ever added; the balance
+ * is their total. Those of an order always add up to what that order is worth
+ * now, so a cancelled or refunded order takes its points back by itself.
+ */
+export const loyaltyEntries = pgTable(
+  "loyalty_entries",
+  {
+    id: id(),
+    tenantId: tenantId(),
+    phone: text("phone").notNull(),
+    orderId: uuid("order_id").references(() => orders.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["earn", "redeem", "adjust"] }).notNull(),
+    points: integer("points").notNull(),
+    note: text("note"),
+    createdBy: userRef("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("idx_loyalty_entries_phone").on(t.tenantId, t.phone, t.createdAt),
+    index("idx_loyalty_entries_order").on(t.orderId),
+  ],
+);
+
+// ============ Attendance and salary ============
+
+/** People who are paid. Not everybody has a login, so this is separate from the team. */
+export const employees = pgTable(
+  "employees",
+  {
+    id: id(),
+    tenantId: tenantId(),
+    outletId: outletId(),
+    // Lets this person clock in and out by themselves.
+    userId: userRef("user_id"),
+    name: text("name").notNull(),
+    phone: text("phone"),
+    job: text("job"),
+    payType: text("pay_type", { enum: PAY_TYPES }).notNull(),
+    payRate: money("pay_rate").notNull(),
+    joinedOn: date("joined_on").notNull(),
+    /** The last working day. */
+    leftOn: date("left_on"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("employees_user_unique").on(t.tenantId, t.userId),
+    index("idx_employees_outlet").on(t.outletId),
+    check("employees_dates", sql`${t.leftOn} IS NULL OR ${t.leftOn} >= ${t.joinedOn}`),
+  ],
+);
+const employeeId = () =>
+  uuid("employee_id")
+    .notNull()
+    .references(() => employees.id, { onDelete: "no action" });
+
+/** One row per person and day. A night shift belongs to the day it began. */
+export const attendance = pgTable(
+  "attendance",
+  {
+    id: id(),
+    tenantId: tenantId(),
+    employeeId: employeeId(),
+    day: date("day").notNull(),
+    status: text("status", { enum: ATTENDANCE_STATUSES }).notNull(),
+    clockIn: timestamp("clock_in", { withTimezone: true }),
+    clockOut: timestamp("clock_out", { withTimezone: true }),
+    // Hours that count for pay by the hour, in minutes.
+    minutes: integer("minutes"),
+    note: text("note"),
+    updatedBy: userRef("updated_by"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("attendance_employee_day_unique").on(t.employeeId, t.day),
+    index("idx_attendance_tenant_day").on(t.tenantId, t.day),
+    check("attendance_clock_order", sql`${t.clockOut} IS NULL OR ${t.clockOut} >= ${t.clockIn}`),
+    check("attendance_minutes_range", sql`${t.minutes} BETWEEN 0 AND 1440`),
+  ],
+);
+
+/** Money given before payday. It is taken off a later salary. */
+export const salaryAdvances = pgTable(
+  "salary_advances",
+  {
+    id: id(),
+    tenantId: tenantId(),
+    employeeId: employeeId(),
+    amount: money("amount").notNull(),
+    paidOn: date("paid_on").notNull(),
+    note: text("note"),
+    createdBy: userRef("created_by"),
+    requestKey: text("request_key"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("salary_advances_request_unique").on(t.tenantId, t.requestKey),
+    index("idx_salary_advances_employee").on(t.employeeId),
+    check("salary_advances_amount_positive", sql`${t.amount} > 0`),
+  ],
+);
+
+/** A paid salary. It keeps its own numbers, so later changes to attendance never change it. */
+export const salaryPayments = pgTable(
+  "salary_payments",
+  {
+    id: id(),
+    tenantId: tenantId(),
+    outletId: outletId(),
+    employeeId: employeeId(),
+    /** The first day of the month it is for. */
+    month: date("month").notNull(),
+    details: jsonb("details").$type<SalaryDetails>().notNull(),
+    earned: money("earned").notNull(),
+    extra: money("extra").notNull().default("0"),
+    deduction: money("deduction").notNull().default("0"),
+    advance: money("advance").notNull().default("0"),
+    net: money("net").notNull(),
+    method: text("method", { enum: ["cash", "upi", "bank"] }).notNull(),
+    paidOn: date("paid_on").notNull(),
+    note: text("note"),
+    createdBy: userRef("created_by"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("salary_payments_once_per_month").on(t.employeeId, t.month).where(sql`${t.cancelledAt} IS NULL`),
+    index("idx_salary_payments_tenant_paid").on(t.tenantId, t.paidOn),
+    check("salary_payments_net_not_negative", sql`${t.net} >= 0`),
+  ],
+);
+
+// ============ Central kitchen ============
+
+/** What one batch of a prepared material takes. The batch size is on the material itself. */
+export const batchLines = pgTable(
+  "batch_lines",
+  {
+    id: id(),
+    tenantId: tenantId(),
+    outputId: uuid("output_id")
+      .notNull()
+      .references(() => materials.id, { onDelete: "cascade" }),
+    materialId: materialId(),
+    quantity: quantity("quantity").notNull(),
+    unit: text("unit", { enum: STOCK_UNITS }).notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex("batch_lines_output_material_unique").on(t.outputId, t.materialId),
+    check("batch_lines_quantity_positive", sql`${t.quantity} > 0`),
+    check("batch_lines_not_itself", sql`${t.outputId} <> ${t.materialId}`),
+  ],
+);
+
+export const batches = pgTable(
+  "batches",
+  {
+    id: id(),
+    tenantId: tenantId(),
+    outletId: outletId(),
+    materialId: materialId(),
+    quantity: stock("quantity").notNull(),
+    cost: stock("cost").notNull(),
+    createdBy: userRef("created_by"),
+    requestKey: text("request_key"),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("batches_request_unique").on(t.tenantId, t.requestKey),
+    index("idx_batches_outlet").on(t.outletId, t.createdAt),
+  ],
+);
+
+/** Goods on their way from one outlet to another. They leave the first at once and reach the second when it accepts them. */
+export const stockTransfers = pgTable(
+  "stock_transfers",
+  {
+    id: id(),
+    tenantId: tenantId(),
+    number: text("number").notNull(),
+    fromOutletId: uuid("from_outlet_id")
+      .notNull()
+      .references(() => outlets.id, { onDelete: "no action" }),
+    toOutletId: uuid("to_outlet_id")
+      .notNull()
+      .references(() => outlets.id, { onDelete: "no action" }),
+    status: text("status", { enum: ["sent", "received", "cancelled"] }).notNull().default("sent"),
+    note: text("note"),
+    sentBy: userRef("sent_by"),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    closedBy: userRef("closed_by"),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    requestKey: text("request_key"),
+  },
+  (t) => [
+    uniqueIndex("stock_transfers_number_unique").on(t.tenantId, t.number),
+    uniqueIndex("stock_transfers_request_unique").on(t.tenantId, t.requestKey),
+    index("idx_stock_transfers_from").on(t.fromOutletId, t.sentAt),
+    index("idx_stock_transfers_to").on(t.toOutletId, t.sentAt),
+    check("stock_transfers_two_outlets", sql`${t.fromOutletId} <> ${t.toOutletId}`),
+  ],
+);
+
+export const stockTransferLines = pgTable(
+  "stock_transfer_lines",
+  {
+    id: id(),
+    transferId: uuid("transfer_id")
+      .notNull()
+      .references(() => stockTransfers.id, { onDelete: "cascade" }),
+    materialId: materialId(),
+    // In the material's own unit.
+    quantity: stock("quantity").notNull(),
+    value: stock("value").notNull(),
+    receivedQuantity: stock("received_quantity"),
+  },
+  (t) => [
+    uniqueIndex("stock_transfer_lines_material_unique").on(t.transferId, t.materialId),
+    check("stock_transfer_lines_quantity_positive", sql`${t.quantity} > 0`),
+  ],
+);
+
+// ============ API ============
+
+/** Keys for other programs of the restaurant. They can only read. */
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: id(),
+    tenantId: tenantId(),
+    name: text("name").notNull(),
+    // Only a hash is stored. The first letters help people tell keys apart.
+    keyHash: text("key_hash").notNull().unique(),
+    hint: text("hint").notNull(),
+    createdBy: userRef("created_by"),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("idx_api_keys_tenant").on(t.tenantId)],
+);

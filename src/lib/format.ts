@@ -14,9 +14,9 @@ export const formatCurrency = (amount: number | string, currency = "INR", locale
 /** Used when no restaurant time zone applies, e.g. platform admin screens. */
 export const DEFAULT_TIME_ZONE = "Asia/Kolkata";
 
-export const formatDate = (dateInput: string | Date, options: Intl.DateTimeFormatOptions = {}) => {
+export const formatDate = (dateInput: string | Date, options: Intl.DateTimeFormatOptions = {}, locale = "en-IN") => {
   const date = new Date(dateInput);
-  return new Intl.DateTimeFormat("en-IN", {
+  return new Intl.DateTimeFormat(locale, {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -40,9 +40,9 @@ export const formatDay = (day: string) =>
 /** Dates in the database are the first day that is not covered; people are told the last one that is. */
 export const formatLastDay = (firstDayAfter: string) => formatDate(`${addDays(firstDayAfter, -1)}T12:00:00Z`);
 
-export const formatDateTime = (dateInput: string | Date, timeZone = DEFAULT_TIME_ZONE) => {
+export const formatDateTime = (dateInput: string | Date, timeZone = DEFAULT_TIME_ZONE, locale = "en-IN") => {
   const date = new Date(dateInput);
-  return new Intl.DateTimeFormat("en-IN", {
+  return new Intl.DateTimeFormat(locale, {
     year: "numeric",
     month: "short",
     day: "numeric",

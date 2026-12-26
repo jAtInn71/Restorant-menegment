@@ -13,6 +13,8 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.{ts,tsx}"],
     globalSetup: "./tests/global-setup.ts",
+    // More at once share one database and a laptop with the app itself, and then run into time limits.
+    maxWorkers: 3,
     env: { DATABASE_URL: url.toString() },
     provide: { databaseUrl: url.toString() },
   },

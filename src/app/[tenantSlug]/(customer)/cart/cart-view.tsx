@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useText } from "@/components/language";
 import { useCart } from "@/components/cart/use-cart";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -18,16 +19,17 @@ export function CartView({
   tenantSlug: string;
   tenant: PricingRules;
 }) {
+  const { t } = useText();
   const { items, updateQuantity, clearCart } = useCart();
 
   if (items.length === 0) {
     return (
       <EmptyState
-        title="Your cart is empty"
-        description="Add some dishes from the menu to get started."
+        title={t("Your cart is empty")}
+        description={t("Add some dishes from the menu to get started.")}
         action={
           <Link href={`/${tenantSlug}/menu`} className={buttonVariants("primary", "md")}>
-            Browse menu
+            {t("Browse menu")}
           </Link>
         }
       />
@@ -37,14 +39,14 @@ export function CartView({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Your cart"
+        title={t("Your cart")}
         actions={
           <Button variant="ghost" size="sm" onClick={clearCart}>
-            Clear cart
+            {t("Clear cart")}
           </Button>
         }
       />
-      <div className="flex flex-col divide-y divide-slate-100 rounded-[var(--radius-lg)] border border-slate-200 bg-white">
+      <div className="card-shadow flex flex-col divide-y divide-slate-100 rounded-[var(--radius-lg)] border border-slate-200 bg-white">
         {items.map((item) => (
           <div key={lineKey(item)} className="flex items-center justify-between gap-4 p-4">
             <div>
@@ -56,7 +58,7 @@ export function CartView({
             <div className="flex items-center gap-4">
               <QuantityStepper quantity={item.quantity} onChange={(next) => updateQuantity(lineKey(item), next)} />
               <Button variant="ghost" size="sm" onClick={() => updateQuantity(lineKey(item), 0)}>
-                Remove
+                {t("Remove")}
               </Button>
             </div>
           </div>
@@ -65,7 +67,7 @@ export function CartView({
       <div className="ml-auto w-full max-w-xs space-y-1 text-sm">
         <CartTotals items={items} tenant={tenant} />
         <Link href={`/${tenantSlug}/checkout`} className={cn(buttonVariants("primary", "lg"), "mt-4 w-full")}>
-          Proceed to checkout
+          {t("Proceed to checkout")}
         </Link>
       </div>
     </div>

@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { unstable_rethrow, useRouter } from "next/navigation";
+import { useText } from "@/components/language";
 import { useCart } from "@/components/cart/use-cart";
 import { submitOrder, type CheckoutState } from "@/app/[tenantSlug]/(customer)/checkout/actions";
 import { CartTotals, type PricingRules } from "@/components/cart/cart-totals";
@@ -32,6 +33,7 @@ export function CheckoutForm({
   contact: { name: string; phone: string; address: string };
   outlets: CheckoutOutlet[];
 }) {
+  const { t, any } = useText();
   const router = useRouter();
   const [wanted, setWanted] = useState<"takeaway" | "delivery">("takeaway");
   const [outletId, setOutletId] = useState(outlets[0]?.id);
@@ -56,7 +58,7 @@ export function CheckoutForm({
   const area = orderType === "delivery" ? areas.find((a) => a.id === areaId) : undefined;
   const food = items.reduce((sum, i) => sum + toPaise(i.price) * i.quantity, 0);
   const missing = area ? toPaise(area.minOrder) - food : 0;
-  const errors = state?.fieldErrors;
+  const errors = state?.fieldErrors && Object.fromEntries(Object.entries(state.fieldErrors).map(([field, text]) => [field, text && any(text)]));
 
   useEffect(() => {
     if (state?.orderId) {
@@ -72,14 +74,14 @@ export function CheckoutForm({
       {tableName ? (
         <>
           <input type="hidden" name="orderType" value="dine_in" />
-          <p className="text-lg font-semibold text-slate-900">Your order for table {tableName}</p>
+          <p className="text-lg font-semibold text-slate-900">{t("Your order for table {table}", { table: tableName })}</p>
         </>
       ) : (
         <>
           {outlets.length === 1 ? (
             <input type="hidden" name="outletId" value={outletId} />
           ) : (
-            <FormField label="Outlet" htmlFor="outletId" error={errors?.outletId}>
+            <FormField label={t("Outlet")} htmlFor="outletId" error={errors?.outletId}>
               <Select id="outletId" name="outletId" value={outletId} onChange={(e) => setOutletId(e.target.value)}>
                 {outlets.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -90,25 +92,25 @@ export function CheckoutForm({
             </FormField>
           )}
           {areas.length > 0 ? (
-            <FormField label="How do you want it?" htmlFor="orderType">
+            <FormField label={t("How do you want it?")} htmlFor="orderType">
               <Select id="orderType" name="orderType" value={orderType} onChange={(e) => setWanted(e.target.value as typeof wanted)}>
-                <option value="takeaway">I pick it up</option>
-                <option value="delivery">Bring it to me</option>
+                <option value="takeaway">{t("I pick it up")}</option>
+                <option value="delivery">{t("Bring it to me")}</option>
               </Select>
             </FormField>
           ) : (
             <input type="hidden" name="orderType" value="takeaway" />
           )}
           <p className="text-sm text-slate-500">
-            {orderType === "takeaway" && "You pick it up at the restaurant. "}
-            Sitting at a table? Scan the QR code on it to order there.
+            {orderType === "takeaway" && `${t("You pick it up at the restaurant.")} `}
+            {t("Sitting at a table? Scan the QR code on it to order there.")}
           </p>
         </>
       )}
-      <FormField label={tableName ? "Your name (optional)" : "Your name"} htmlFor="guestName" error={errors?.guestName}>
+      <FormField label={tableName ? t("Your name (optional)") : t("Your name")} htmlFor="guestName" error={errors?.guestName}>
         <Input id="guestName" name="guestName" required={!tableName} defaultValue={contact.name} autoComplete="name" />
       </FormField>
-      <FormField label={tableName ? "Phone number (optional)" : "Phone number"} htmlFor="guestPhone" error={errors?.guestPhone}>
+      <FormField label={tableName ? t("Phone number (optional)") : t("Phone number")} htmlFor="guestPhone" error={errors?.guestPhone}>
         <Input
           id="guestPhone"
           name="guestPhone"
@@ -121,10 +123,10 @@ export function CheckoutForm({
       </FormField>
       {orderType === "delivery" && (
         <>
-          <FormField label="Your area" htmlFor="areaId" error={errors?.areaId}>
+          <FormField label={t("Your area")} htmlFor="areaId" error={errors?.areaId}>
             <Select id="areaId" name="areaId" required value={area?.id ?? ""} onChange={(e) => setAreaId(e.target.value)}>
               <option value="" disabled>
-                Choose your area
+                {t("Choose your area")}
               </option>
               {areas.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -134,13 +136,13 @@ export function CheckoutForm({
             </Select>
             {area && (
               <p className="mt-1 text-xs text-slate-500">
-                {Number(area.charge) > 0 ? `Delivery ${formatCurrency(area.charge, tenant.currency)}` : "Free delivery"}
-                {area.freeFrom && Number(area.charge) > 0 && `, free from ${formatCurrency(area.freeFrom, tenant.currency)}`}
-                {Number(area.minOrder) > 0 && `. Smallest order ${formatCurrency(area.minOrder, tenant.currency)}`}
+                {Number(area.charge) > 0 ? t("Delivery {price}", { price: formatCurrency(area.charge, tenant.currency) }) : t("Free delivery")}
+                {area.freeFrom && Number(area.charge) > 0 && `, ${t("free from {price}", { price: formatCurrency(area.freeFrom, tenant.currency) })}`}
+                {Number(area.minOrder) > 0 && `. ${t("Smallest order {price}", { price: formatCurrency(area.minOrder, tenant.currency) })}`}
               </p>
             )}
           </FormField>
-          <FormField label="Full address" htmlFor="address" error={errors?.address}>
+          <FormField label={t("Full address")} htmlFor="address" error={errors?.address}>
             <Input
               id="address"
               name="address"
@@ -149,7 +151,7 @@ export function CheckoutForm({
               maxLength={300}
               defaultValue={contact.address}
               autoComplete="street-address"
-              placeholder="House, street, landmark"
+              placeholder={t("House, street, landmark")}
             />
           </FormField>
         </>
@@ -159,16 +161,16 @@ export function CheckoutForm({
       </div>
       {missing > 0 && (
         <p className="text-sm text-amber-800">
-          Add {formatCurrency(fromPaise(missing), tenant.currency)} more to order a delivery to {area!.name}.
+          {t("Add {price} more to order a delivery to {area}.", { price: formatCurrency(fromPaise(missing), tenant.currency), area: area!.name })}
         </p>
       )}
       {state?.error && (
         <p role="alert" className="text-sm text-red-600">
-          {state.error}
+          {any(state.error)}
         </p>
       )}
       <SubmitButton pending={pending} size="lg" className="w-full" disabled={items.length === 0 || missing > 0}>
-        Place order
+        {t("Place order")}
       </SubmitButton>
     </form>
   );

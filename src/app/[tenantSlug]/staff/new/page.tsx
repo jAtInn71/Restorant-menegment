@@ -39,6 +39,12 @@ export default async function NewStaffOrderPage({
         ask={table ? "guests" : delivery ? "delivery" : "takeaway"}
         areas={areas}
         orderBase={`/${tenantSlug}/staff/orders`}
+        waiting={{
+          tenantSlug,
+          outletId: outlet.id,
+          label: table ? `Table ${table.name}` : delivery ? "Delivery" : "Takeaway",
+          order: { orderType: table ? "dine_in" : delivery ? "delivery" : "takeaway", tableId: table?.id },
+        }}
         send={async (guest, lines, requestKey) => {
           "use server";
           return placeStaffOrder(

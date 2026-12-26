@@ -5,11 +5,11 @@ type Variant = "primary" | "secondary" | "outline" | "ghost" | "destructive";
 type Size = "sm" | "md" | "lg";
 
 const variantClasses: Record<Variant, string> = {
-  primary: "bg-accent text-accent-foreground hover:opacity-90",
+  primary: "bg-accent text-accent-foreground shadow-sm hover:brightness-110",
   secondary: "bg-slate-900 text-white hover:bg-slate-800",
   outline: "border border-slate-300 bg-white text-slate-900 hover:bg-slate-50",
   ghost: "text-slate-700 hover:bg-slate-100",
-  destructive: "bg-red-600 text-white hover:bg-red-700",
+  destructive: "bg-red-50 text-red-700 hover:bg-red-100",
 };
 
 const sizeClasses: Record<Size, string> = {
@@ -26,7 +26,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 /** Shared class builder so Link-as-button elements can match Button's look without duplicating the class strings. */
 export function buttonVariants(variant: Variant = "primary", size: Size = "md", className?: string) {
   return cn(
-    "inline-flex items-center justify-center gap-2 rounded-[var(--radius-md)] font-medium transition-colors disabled:pointer-events-none disabled:opacity-50",
+    "inline-flex items-center justify-center gap-2 rounded-[var(--radius-md)] font-medium transition active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50",
     variantClasses[variant],
     sizeClasses[size],
     className,

@@ -12,6 +12,10 @@ const KINDS: Record<Row["movement"]["kind"], string> = {
   waste: "Waste",
   count: "Stock count",
   cost: "Cost corrected",
+  transfer_out: "Sent to another outlet",
+  transfer_in: "Received from another outlet",
+  used: "Used in a batch",
+  made: "Made in the kitchen",
 };
 
 export function MovementTable({ rows, currency, timeZone }: { rows: Row[]; currency: string; timeZone: string }) {

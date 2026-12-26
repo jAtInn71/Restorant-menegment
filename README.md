@@ -1,6 +1,6 @@
 # Restaurant management
 
-Next.js and Postgres app for restaurants: online menu, table and takeaway orders, kitchen screen, GST bills, payments, cash shifts and day reports, table QR codes, online payment, delivery and table bookings, plus materials: stock, suppliers, purchases, recipes with dish cost, waste and stock counts. Suppliers can join for free and answer orders online. One installation serves several restaurants with several outlets each. Restaurants sign up by themselves, get a trial and pay for a plan; the platform team works under `/admin`. The roadmap is in [docs/PLAN.md](docs/PLAN.md).
+Next.js and Postgres app for restaurants: online menu, table and takeaway orders, kitchen screen, GST bills, payments, cash shifts and day reports, table QR codes, online payment, delivery and table bookings, plus materials: stock, suppliers, purchases, recipes with dish cost, waste and stock counts. Suppliers can join for free and answer orders online. One installation serves several restaurants with several outlets each. Restaurants sign up by themselves, get a trial and pay for a plan; the platform team works under `/admin`. The roadmap is in [docs/PLAN.md](docs/PLAN.md). How data moves from page to page is in [docs/DATA-FLOW.md](docs/DATA-FLOW.md).
 
 ## Getting Started
 
@@ -40,8 +40,10 @@ Open [http://localhost:3000](http://localhost:3000). `npm run db:seed` prints th
 | Waiter | Tables, orders and the kitchen screen |
 | Kitchen | Kitchen screen and writing down waste |
 | Store keeper | Stock, suppliers, purchases, waste and stock counts |
-| Accountant | Day reports, stock and purchases of every outlet, read only |
+| Accountant | Day reports, stock and purchases of every outlet, read only; salaries and the accounting export |
 | Driver | Only the deliveries given to them |
+
+Everyone can clock in and out under **Attendance**. Owners and managers see and correct the days of all people. Only owners and accountants see salaries.
 
 Suppliers have accounts of their own, under `/supplier`. **Owners** of a supplier company manage products, prices, terms and their team; **staff** handle orders, deliveries, invoices and payments.
 
@@ -106,6 +108,41 @@ Stock is never typed over: every change is a line in `stock_movements`, which th
 5. When goods come, receive them on the purchase order page. That updates stock and the supplier's order.
 
 Invoices, credit notes and payments are on the supplier's **Statement**. The app only records payments between the two; it does not move money.
+
+## Loyalty points
+
+Switch on under **Loyalty points**: how many points a guest gets per ₹100, what a point is worth, and from how many points they can be used. Points belong to a phone number and count once the order is paid. Staff write the number on the order page. Guests can use points themselves only after logging in with a code sent to that number.
+
+## Central kitchen
+
+1. A prepared material (for example gravy) gets a recipe under **Batches**, **Recipe**.
+2. **Make** takes the ingredients out of stock and adds the prepared material at its real cost.
+3. Send materials to another outlet under **Transfers**. The other outlet writes down what arrived; what is missing is waste on the way.
+
+## Salary and accounting export
+
+- **Salary:** monthly, daily or hourly pay, minus advances. The app works out and records the pay; it does not send money, and does not work out PF, ESI or tax.
+- **Accounting export:** bills, payments, purchases and salaries as CSV files, and vouchers for Tally as XML. Try the Tally file on a copy of your company first, together with your accountant.
+
+## API
+
+Make a key under **API keys**. It is shown once and can only read. Example:
+
+```bash
+curl -H "Authorization: Bearer resm_..." "https://<your domain>/api/v1/orders?day=2026-12-31"
+```
+
+Addresses: `outlets`, `menu`, `orders`, `bills`, `stock`. With more than one outlet add `&outlet=<id>`. At most 60 requests a minute. Names, phone numbers and addresses of guests are never given out.
+
+## Languages
+
+Guest pages are in English and Hindi. The texts are in `src/lib/i18n.ts`; a new language is one more list there. Dish names stay as typed. Staff pages and bills are in English.
+
+## Working without internet
+
+If the connection drops, staff can still take orders. An order is kept on that device, shown at the top of every staff page, and sent by itself when the connection is back. The kitchen does not see it until then, so tell them. Bills, payments and the kitchen screen need a connection.
+
+Open a staff page once on each device while online, so that the screen for offline orders is stored. This needs the live website (https); it is off while developing.
 
 ## Access rules
 

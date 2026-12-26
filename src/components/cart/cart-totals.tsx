@@ -1,3 +1,4 @@
+import { useText } from "@/components/language";
 import type { CartItem } from "@/lib/cart";
 import { deliveryCharge, type DeliveryArea } from "@/lib/delivery";
 import { formatCurrency } from "@/lib/format";
@@ -7,6 +8,7 @@ export type PricingRules = { currency: string; taxRate: string; pricesIncludeTax
 
 /** Uses the same arithmetic as the server, so the total shown is the total charged. */
 export function CartTotals({ items, tenant, area }: { items: CartItem[]; tenant: PricingRules; area?: DeliveryArea }) {
+  const { t } = useText();
   const lines = items.map((i) => ({ price: i.price, quantity: i.quantity, taxRate: i.taxRate ?? tenant.taxRate }));
   const { subtotal } = calculateTotals(lines, tenant);
   const totals = calculateTotals(lines, {
@@ -14,10 +16,10 @@ export function CartTotals({ items, tenant, area }: { items: CartItem[]; tenant:
     ...(area ? { delivery: { charge: fromPaise(deliveryCharge(area, subtotal)), taxRate: tenant.taxRate } } : {}),
   });
   const rows: [string, number][] = [
-    ["Subtotal", totals.subtotal],
-    ...(area ? [["Delivery", totals.delivery] as [string, number]] : []),
-    [tenant.pricesIncludeTax ? "Tax (included)" : "Tax", totals.tax],
-    ...(totals.roundOff !== 0 ? [["Round off", totals.roundOff] as [string, number]] : []),
+    [t("Subtotal"), totals.subtotal],
+    ...(area ? [[t("Delivery"), totals.delivery] as [string, number]] : []),
+    [tenant.pricesIncludeTax ? t("Tax (included)") : t("Tax"), totals.tax],
+    ...(totals.roundOff !== 0 ? [[t("Round off"), totals.roundOff] as [string, number]] : []),
   ];
   return (
     <div className="space-y-1 text-sm">
@@ -28,7 +30,7 @@ export function CartTotals({ items, tenant, area }: { items: CartItem[]; tenant:
         </div>
       ))}
       <div className="flex justify-between text-base font-semibold text-slate-900">
-        <span>Total</span>
+        <span>{t("Total")}</span>
         <span>{formatCurrency(fromPaise(totals.total), tenant.currency)}</span>
       </div>
     </div>

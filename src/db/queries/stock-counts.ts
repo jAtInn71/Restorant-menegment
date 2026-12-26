@@ -111,7 +111,7 @@ export async function getStockCount(outletId: string, countId: string) {
       // Goods or waste written down after the count may already explain the difference.
       changedSince: sql<boolean>`EXISTS (SELECT 1 FROM stock_movements m
         WHERE m.outlet_id = ${outletId} AND m.material_id = ${stockCountLines.materialId}
-          AND m.kind IN ('opening', 'purchase', 'purchase_reversal', 'waste') AND m.order_item_id IS NULL
+          AND m.kind IN ('opening', 'purchase', 'purchase_reversal', 'waste', 'transfer_in', 'transfer_out', 'used', 'made') AND m.order_item_id IS NULL
           AND m.created_at > ${row.count.createdAt.toISOString()}::timestamptz)`,
     })
     .from(stockCountLines)

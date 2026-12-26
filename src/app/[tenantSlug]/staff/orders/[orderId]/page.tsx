@@ -9,6 +9,8 @@ import {
   refundAction,
   refundOnlineAction,
   removeDiscount,
+  setGuestAction,
+  usePointsAction,
   reversePaymentAction,
   voidBillAction,
   voidItemAction,
@@ -28,7 +30,9 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { getBillsForOrder, getPaymentsForOrder } from "@/db/queries/billing";
 import { getTicketsForOrder } from "@/db/queries/kitchen";
 import { getReturnedPayments, guestPaymentMode } from "@/db/queries/guest-payments";
+import { getPoints, pointsFor, usablePoints } from "@/db/queries/loyalty";
 import { getOpenShift } from "@/db/queries/shifts";
+import { db } from "@/db";
 import { siteUrl } from "@/lib/mail";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { fromPaise, toPaise } from "@/lib/money";
@@ -57,13 +61,14 @@ export default async function StaffOrderPage({
 }) {
   const { tenantSlug, orderId } = await params;
   const { tenant, role, outlet, order, items, bill } = await loadStaffOrder(tenantSlug, orderId);
-  const [payments, allBills, tickets, open, payMode, returned] = await Promise.all([
+  const [payments, allBills, tickets, open, payMode, returned, points] = await Promise.all([
     getPaymentsForOrder(orderId),
     getBillsForOrder(orderId),
     getTicketsForOrder(orderId),
     getOpenShift(outlet.id),
     guestPaymentMode(tenant.id),
     getReturnedPayments(orderId),
+    order.guestPhone ? getPoints(db, tenant.id, order.guestPhone) : 0,
   ]);
 
   const base = `/${tenantSlug}/staff`;
@@ -285,6 +290,54 @@ export default async function StaffOrderPage({
               )}
             </CardContent>
           </Card>
+
+          {isOpen && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Guest</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3 text-sm">
+                {order.guestPhone && (
+                  <p>
+                    {[order.guestName, order.guestPhone].filter(Boolean).join(", ")}
+                    {(points !== 0 || order.loyaltyEarn > 0) && (
+                      <>
+                        {" "}
+                        has <strong>{points} points</strong>
+                      </>
+                    )}
+                  </p>
+                )}
+                {order.loyaltyEarn > 0 && (
+                  <p className="text-xs text-slate-500">
+                    {order.guestPhone
+                      ? `This order gives ${pointsFor(toPaise(order.total), order.loyaltyEarn)} points once it is paid.`
+                      : "Enter the phone number before payment to give points."}
+                  </p>
+                )}
+                {canPay && editable && order.loyaltyPoints > 0 && (
+                  <ActionForm action={usePointsAction.bind(null, ...target)} submit={`Do not use the ${order.loyaltyPoints} points`} variant="outline" size="sm">
+                    <input type="hidden" name="points" value={0} />
+                  </ActionForm>
+                )}
+                {canPay && editable && !order.discountType && usablePoints(tenant, points, order.subtotal) > 0 && (
+                  <ActionForm action={usePointsAction.bind(null, ...target)} submit="Use points" variant="outline" size="sm">
+                    <FormField label={`Points to use (one is worth ${money(tenant.loyaltyPointValue)})`} htmlFor="points">
+                      <Input id="points" name="points" inputMode="numeric" defaultValue={usablePoints(tenant, points, order.subtotal)} required />
+                    </FormField>
+                  </ActionForm>
+                )}
+                {!order.customerId && (
+                  <DetailsPanel label={order.guestPhone ? "Change guest" : "Add name and phone"}>
+                    <ActionForm action={setGuestAction.bind(null, ...target)} submit="Save guest" size="sm">
+                      <Input name="name" placeholder="Name" aria-label="Guest name" defaultValue={order.guestName ?? ""} />
+                      <Input name="phone" inputMode="tel" placeholder="Phone number" aria-label="Guest phone" defaultValue={order.guestPhone ?? ""} />
+                    </ActionForm>
+                  </DetailsPanel>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           {canPay && due > 0 && (
             <Card>

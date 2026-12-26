@@ -18,6 +18,7 @@ import {
   type tenants,
 } from "@/db/schema";
 import { logAudit } from "@/db/queries/audit";
+import { lockGuest, pricePoints, syncPoints } from "@/db/queries/loyalty";
 import { notifyOrder } from "@/db/queries/messages";
 import { takeStockForItems, wasteVoidedItem } from "@/db/queries/stock";
 import { businessDate, lockRequest, nextNumber, type Actor, type Tx } from "@/db/tx";
@@ -32,7 +33,7 @@ export type { CartLine };
 export type Order = typeof orders.$inferSelect;
 export type OrderTenant = Pick<
   typeof tenants.$inferSelect,
-  "id" | "timezone" | "taxRate" | "pricesIncludeTax" | "roundOff"
+  "id" | "timezone" | "taxRate" | "pricesIncludeTax" | "roundOff" | "loyaltyEarn"
 >;
 
 /**
@@ -212,6 +213,7 @@ export async function recalculateOrder(tx: Tx, orderId: string) {
     await releaseTable(tx, order.tableId, updated.status === "completed" ? "cleaning" : "available");
   }
   if (order.status !== updated.status) await notifyOrder(tx, updated);
+  await syncPoints(tx, updated, { received, refunded });
   return updated;
 }
 
@@ -311,6 +313,7 @@ export async function createOrder(tenant: OrderTenant, input: NewOrderInput): Pr
         deliveryTaxRate: area ? tenant.taxRate : undefined,
         pricesIncludeTax: tenant.pricesIncludeTax,
         roundsTotal: tenant.roundOff,
+        loyaltyEarn: tenant.loyaltyEarn,
         subtotal: "0",
         tax: "0",
         total: "0",
@@ -481,6 +484,7 @@ export async function setDiscount(
         discountType: discount?.type ?? null,
         discountValue: discount ? discount.value.toFixed(2) : null,
         discountReason: discount?.reason ?? null,
+        loyaltyPoints: 0,
       })
       .where(eq(orders.id, orderId));
     const updated = await recalculateOrder(tx, orderId);
@@ -496,6 +500,91 @@ export async function setDiscount(
     );
     return updated;
   });
+}
+
+const NO_DISCOUNT = { discountType: null, discountValue: null, discountReason: null, loyaltyPoints: 0 };
+
+/** Writes down who the guest is, so that the order can earn and use points. */
+export async function setGuest(actor: Actor, orderId: string, guest: { name: string | null; phone: string | null }) {
+  return db.transaction(async (tx) => {
+    const order = await lockOrder(tx, actor, orderId);
+    if (order.status === "completed" || order.status === "cancelled") throw new AppError("This order is already closed");
+    if (order.orderType === "delivery" && !(guest.name && guest.phone)) throw new AppError("The driver needs a name and a phone number");
+    const changed = order.guestPhone !== guest.phone;
+    if (changed && order.customerId) throw new AppError("The guest ordered with their own login, so the number stays");
+    if (changed && order.loyaltyPoints > 0) await assertEditable(tx, order);
+    await tx
+      .update(orders)
+      .set({ guestName: guest.name, guestPhone: guest.phone, ...(changed && order.loyaltyPoints > 0 && NO_DISCOUNT) })
+      .where(eq(orders.id, orderId));
+    return recalculateOrder(tx, orderId);
+  });
+}
+
+/**
+ * Pays part of an order with points, or takes them off again (0). They count as
+ * the order's discount, so there can only be one or the other.
+ */
+export async function applyPoints(
+  actor: { tenantId: string; outletId: string; userId: string | null },
+  orderId: string,
+  points: number,
+  /** Set when a guest does it alone: only their own, proven number counts. */
+  ownPhone?: string,
+) {
+  return db.transaction(async (tx) => {
+    const order = await lockOrder(tx, actor, orderId);
+    await assertEditable(tx, order);
+    if (!order.guestPhone) throw new AppError("Enter the guest's phone number first");
+    if (ownPhone !== undefined && ownPhone !== order.guestPhone) throw new AppError("Log in with the phone number of this order");
+    if (points === 0) {
+      if (order.loyaltyPoints === 0) return order;
+      await tx.update(orders).set(NO_DISCOUNT).where(eq(orders.id, orderId));
+      return recalculateOrder(tx, orderId);
+    }
+    if (order.discountType && order.loyaltyPoints === 0) throw new AppError("This order already has a discount. Remove it to use points");
+    await lockGuest(tx, order.tenantId, order.guestPhone);
+    if (order.loyaltyPoints > 0) {
+      // Points already on this order count as still there.
+      await tx.update(orders).set(NO_DISCOUNT).where(eq(orders.id, orderId));
+      await recalculateOrder(tx, orderId);
+    }
+    const worth = await pricePoints(tx, order.tenantId, order.guestPhone, points, toPaise(order.subtotal));
+    await tx
+      .update(orders)
+      .set({ discountType: "amount", discountValue: worth, discountReason: `${points} loyalty points`, loyaltyPoints: points })
+      .where(eq(orders.id, orderId));
+    const updated = await recalculateOrder(tx, orderId);
+    await logAudit(tx, actor, "loyalty.use", `Used ${points} points for ₹${updated.discount}`, orderId);
+    return updated;
+  });
+}
+
+/**
+ * Where an order goes that was taken without a connection. `arrived` means that
+ * it already did. Otherwise it joins the open order of its table, if there is one.
+ */
+export async function findOrderForWaiting(tenantId: string, outletId: string, requestKey: string, tableId?: string) {
+  const [ticket] = await db
+    .select({ orderId: kitchenTickets.orderId })
+    .from(kitchenTickets)
+    .where(and(eq(kitchenTickets.tenantId, tenantId), eq(kitchenTickets.requestKey, requestKey)));
+  if (ticket) return { orderId: ticket.orderId, arrived: true };
+  if (!tableId) return null;
+  const [open] = await db
+    .select({ orderId: orders.id })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.tenantId, tenantId),
+        eq(orders.outletId, outletId),
+        eq(orders.tableId, tableId),
+        eq(orders.source, "staff"),
+        inArray(orders.status, OPEN_STATUSES),
+      ),
+    )
+    .limit(1);
+  return open ? { orderId: open.orderId, arrived: false } : null;
 }
 
 // ============ Reading ============

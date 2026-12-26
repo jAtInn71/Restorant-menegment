@@ -1,20 +1,20 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
+  --background: #f4f7f4;
   --foreground: #0f172a;
 
   /* Default accent; tenant-scoped layouts override --tenant-accent from
      the restaurant's brand_color so buttons/active-nav pick up branding. */
-  --tenant-accent: #4f46e5;
+  --tenant-accent: #14614a;
   --tenant-accent-foreground: #ffffff;
 
   --radius-sm: 0.375rem;
-  --radius-md: 0.625rem;
-  --radius-lg: 1rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1.25rem;
 
-  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.08);
-  --shadow-elevated: 0 4px 6px -1px rgb(15 23 42 / 0.08), 0 10px 15px -3px rgb(15 23 42 / 0.06);
+  --shadow-card: 0 1px 2px 0 rgb(20 50 40 / 0.05), 0 6px 20px -8px rgb(20 50 40 / 0.12);
+  --shadow-elevated: 0 4px 8px -2px rgb(20 50 40 / 0.1), 0 18px 40px -12px rgb(20 50 40 / 0.25);
 }
 
 @theme inline {
@@ -22,7 +22,9 @@
   --color-foreground: var(--foreground);
   --color-accent: var(--tenant-accent);
   --color-accent-foreground: var(--tenant-accent-foreground);
+  --color-marigold: #f6b73c;
   --font-sans: var(--font-geist-sans);
+  --font-display: var(--font-bricolage), var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
@@ -30,6 +32,27 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+h1,
+h2 {
+  font-family: var(--font-bricolage), var(--font-sans), sans-serif;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--tenant-accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--tenant-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+  }
 }
 
 .card-shadow {

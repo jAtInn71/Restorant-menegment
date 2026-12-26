@@ -6,7 +6,9 @@ import { getOrdersForCustomer } from "@/db/queries/orders";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState } from "@/components/ui/empty-state";
+import { shortId } from "@/lib/order-label";
 import { Card, CardContent } from "@/components/ui/card";
+import { getText } from "@/lib/language";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 
 export default async function CustomerOrdersPage({
@@ -21,11 +23,13 @@ export default async function CustomerOrdersPage({
 
   const orders = await getOrdersForCustomer(tenant.id, userId);
 
+  const { t, any, locale } = await getText();
+
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="My orders" />
+      <PageHeader title={t("My orders")} />
       {orders.length === 0 ? (
-        <EmptyState title="No orders yet" description="Your past orders will show up here." />
+        <EmptyState title={t("No orders yet")} description={t("Your past orders will show up here.")} />
       ) : (
         <div className="flex flex-col gap-3">
           {orders.map((order) => (
@@ -33,12 +37,12 @@ export default async function CustomerOrdersPage({
               <Card className="transition-colors hover:border-accent">
                 <CardContent className="flex items-center justify-between p-4">
                   <div>
-                    <p className="font-medium text-slate-900">Order #{order.id.slice(0, 8).toUpperCase()}</p>
-                    <p className="text-sm text-slate-500">{formatDateTime(order.createdAt, tenant.timezone)}</p>
+                    <p className="font-medium text-slate-900">{t("Order {number}", { number: shortId(order.id) })}</p>
+                    <p className="text-sm text-slate-500">{formatDateTime(order.createdAt, tenant.timezone, locale)}</p>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="font-medium text-slate-900">{formatCurrency(order.total, tenant.currency)}</span>
-                    <StatusBadge status={order.status} />
+                    <StatusBadge status={order.status} say={any} />
                   </div>
                 </CardContent>
               </Card>
